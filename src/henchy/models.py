@@ -126,6 +126,19 @@ class BudgetExceeded(HenchyError):
         )
 
 
+class LimitExceeded(HenchyError):
+    code = "limit_exceeded"
+
+    def __init__(self, *, tag: str, active_count: int, max_active: int) -> None:
+        self.tag = tag
+        self.active_count = active_count
+        self.max_active = max_active
+        super().__init__(
+            f"concurrency limit exceeded for tag={tag!r}: "
+            f"{active_count} active worker(s) at max_active={max_active}"
+        )
+
+
 class NameTaken(HenchyError):
     code = "name_taken"
 
@@ -248,6 +261,8 @@ def validated_config(provider: Provider, config: JsonObject | None) -> JsonObjec
             raise ValueError("system_prompt must be a non-empty string without NUL bytes")
     if "bare" in checked and not isinstance(checked["bare"], bool):
         raise ValueError(f"bare must be a boolean: {checked['bare']!r}")
+    if "stop_on_finish" in checked and not isinstance(checked["stop_on_finish"], bool):
+        raise ValueError(f"stop_on_finish must be a boolean: {checked['stop_on_finish']!r}")
     if checked.get("trust_workspace") and provider not in (Provider.CLAUDE, Provider.AGY):
         raise ValueError(
             f"trust_workspace is only supported for claude and agy workers, not {provider}"

@@ -185,6 +185,35 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
         ),
     )
     spawn.add_argument(
+        "--max-active",
+        type=int,
+        help=(
+            "require fewer than N active (idle or running) workers under --tag, "
+            "exiting 4 (limit_exceeded) if full"
+        ),
+    )
+    spawn.add_argument(
+        "--stop-on-finish",
+        action="store_true",
+        help=(
+            "automatically stop the worker once its turn finishes with nothing queued, "
+            "freeing its slot before firing --arm with HENCHY_OUTCOME=completed"
+        ),
+    )
+    spawn.add_argument(
+        "--wait",
+        action="store_true",
+        help=(
+            "block until the first turn completes and include outcome, final_message, "
+            "and usage in the JSON result"
+        ),
+    )
+    spawn.add_argument(
+        "--timeout",
+        type=_duration,
+        help="with --wait, stop the worker and return timed_out after this duration",
+    )
+    spawn.add_argument(
         "--arm-deadline",
         type=_duration,
         metavar="DEADLINE",
@@ -294,6 +323,8 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
     status = subparsers.add_parser("status")
     status.add_argument("worker", nargs="?")
     status.add_argument("--state", choices=tuple(item.value for item in WorkerState))
+    status.add_argument("--tag", help="filter listed workers by attribution tag")
+    status.add_argument("--prefix", help="filter listed workers by name prefix")
     status.add_argument("--all", action="store_true", help="include terminal workers")
     status.add_argument("--limit", type=int, help="maximum number of workers to return")
 
@@ -552,6 +583,17 @@ async def _run(args: argparse.Namespace) -> Any:
             config["bare"] = True
         if args.trust_workspace:
             config["trust_workspace"] = True
+        if args.stop_on_finish:
+            config["stop_on_finish"] = True
+        if args.timeout is not None and not args.wait:
+            raise ValueError("--timeout requires --wait")
+        if args.wait and prompt is None:
+            raise ValueError("--wait requires a prompt")
+        if args.max_active is not None:
+            if args.max_active < 1:
+                raise ValueError("--max-active must be a positive integer")
+            if not args.attribution_tag or not args.attribution_tag.strip():
+                raise ValueError("--max-active requires --tag")
         provider_kind = Provider(args.provider)
         config = validated_config(provider_kind, config)
         # Resolve host binaries on the caller's PATH: the shared daemon may
@@ -585,6 +627,12 @@ async def _run(args: argparse.Namespace) -> Any:
         }
         if arm_payload is not None:
             params["arm"] = arm_payload
+        if args.max_active is not None:
+            params["max_active"] = args.max_active
+        if args.wait:
+            params["wait"] = True
+            if args.timeout is not None:
+                params["timeout"] = args.timeout
         return await client.request("spawn", params)
     if args.command == "fork":
         system_prompt = _resolve_system_prompt(
@@ -665,6 +713,10 @@ async def _run(args: argparse.Namespace) -> Any:
             params["include_all"] = True
         if args.limit is not None:
             params["limit"] = args.limit
+        if args.tag is not None:
+            params["tag"] = args.tag
+        if args.prefix is not None:
+            params["prefix"] = args.prefix
         return await client.request("status", params)
     if args.command == "history":
         return await client.request(
@@ -745,7 +797,7 @@ def _delivery_error(result: Any) -> JsonObject | None:
     return error if isinstance(error, dict) else {}
 
 
-_ERROR_EXIT_CODES: dict[str, int] = {"budget_exceeded": 3}
+_ERROR_EXIT_CODES: dict[str, int] = {"budget_exceeded": 3, "limit_exceeded": 4}
 
 
 def _fail(code: str, message: str) -> NoReturn:

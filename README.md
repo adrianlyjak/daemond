@@ -67,11 +67,11 @@ henchy --state-dir /tmp/henchy-demo spawn --name demo --provider codex --cwd "$P
 
 | Command | What it does |
 | --- | --- |
-| `spawn` | Create a durable named worker and start its first turn. Names are permanent; `send` resumes a stopped worker. |
+| `spawn` | Create a durable named worker and start its first turn (`--max-active`, `--stop-on-finish`, `--wait [--timeout]`). Names are permanent; `send` resumes a stopped worker. |
 | `send` | Deliver a message (`--mode auto\|steer\|next\|interrupt`). Commits to SQLite before provider I/O. |
 | `recv` | Read append-only events (`--after CURSOR`, `--follow`, `--timeout`). Never consumes events. |
 | `wait` | Block until one or more workers reach a terminal turn state (`completed`, `failed`, `interrupted`, `stopped`). |
-| `status` | List active workers (`--all`, `--limit`, `--state`) or inspect one worker's full record, inbox, attribution, and context tokens. |
+| `status` | List active workers (`--tag`, `--prefix`, `--all`, `--limit`, `--state`) or inspect one worker's full record, inbox, attribution, and context tokens. |
 | `history` | Inspect a worker's recorded events, attribution, and token usage. |
 | `fork` | Branch an idle or stopped worker's ACP session via `session/fork` into a new worker (optionally with a new `--cwd` or `--model`). |
 | `set-model` | Change an idle or stopped worker's `--model` and `--reasoning-effort` in place over ACP while keeping history. |
@@ -88,7 +88,8 @@ henchy --state-dir /tmp/henchy-demo spawn --name demo --provider codex --cwd "$P
 - **Message modes:** `auto` uses mid-turn ACP `_session/steering` on Claude and Codex, and queues in SQLite on `agy`. `steer` requires an active steering-capable turn; `next` always queues; `interrupt` cancels the active turn and starts the replacement on the same warm session.
 - **Idle timeout and cold resume:** An inactive provider subprocess stops automatically after 5 minutes (`HENCHY_IDLE_TIMEOUT_SECONDS`, `0` disables). The worker row and provider session ID remain in SQLite, so the next `send` cold-resumes via `session/resume` or `session/load`.
 - **Safe upgrades:** A running daemon writes its version to `daemon.json`. On CLI upgrade, the CLI restarts an idle stale daemon automatically, and refuses to interrupt mid-turn workers unless you run `henchy daemon restart --force`.
-- **Completion hooks (`arm`):** Runs a command once (60s timeout) with `HENCHY_ARM_ID`, `HENCHY_WORKER`, `HENCHY_WORKER_ID`, `HENCHY_OUTCOME`, `HENCHY_QUEUED`, `HENCHY_EVENT_ID`, and optional `HENCHY_ERROR`.
+- **Completion hooks (`arm`):** Runs a command once (60s timeout) with `HENCHY_ARM_ID`, `HENCHY_WORKER`, `HENCHY_WORKER_ID`, `HENCHY_OUTCOME`, `HENCHY_QUEUED`, `HENCHY_EVENT_ID`, and optional `HENCHY_TAG` and `HENCHY_ERROR`.
+- **Stage-runner flags on `spawn`:** `--max-active N` (requires `--tag`) fails fast with exit code `4` (`limit_exceeded`) if `N` workers under that tag are already `idle` or `running`. `--stop-on-finish` stops a worker once its turn completes with nothing queued, freeing its slot before `--arm` fires `HENCHY_OUTCOME=completed`. `--wait [--timeout DUR]` blocks until turn end (stopping on timeout) and includes `outcome`, `timed_out`, `final_message`, and `usage` in the response.
 - **Spend caps (`budget`):** Caps persist in SQLite across daemon restarts, use the same estimated API-USD accounting as `usage` (including bare workers and in-flight Codex rollouts), let already-running turns finish, and refuse new `spawn`, `fork`, or new-turn `send` with exit code `3` (`budget_exceeded`).
 - **Retention:** Once a day, Henchy replaces `provider.raw` and `assistant.delta` payloads older than 30 days (`HENCHY_RETENTION_DAYS`, `0` disables) on stopped workers and deletes expired settled arm rows while preserving final assistant messages, cursors, and usage.
 

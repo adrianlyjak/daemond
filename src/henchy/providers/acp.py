@@ -1115,15 +1115,12 @@ class AcpAdapter:
             )
             return
 
-        if self._stopping:
-            return
-        await client.sync_events()
-        if self._stopping:
-            return
-        await self._flush_message_buffer(turn_id)
-
         stop_reason = str(result.get("stopReason") or "end_turn")
         usage = result.get("usage")
+        if not self._stopping:
+            await client.sync_events()
+        if not self._stopping:
+            await self._flush_message_buffer(turn_id)
         if isinstance(usage, Mapping) and usage:
             await self._emit(
                 "provider.usage",
@@ -1135,6 +1132,8 @@ class AcpAdapter:
                 },
                 "acp/turn_usage",
             )
+        if self._stopping:
+            return
 
         if stop_reason == "cancelled":
             if self._active_turn_id == turn_id:

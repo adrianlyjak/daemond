@@ -500,7 +500,8 @@ class Store:
     def settle_arm(self, arm_id: str, outcome: str) -> Arm | None:
         with self.transaction(immediate=True) as connection:
             row = connection.execute(
-                "SELECT arms.worker_id,workers.name,workers.last_error_json "
+                "SELECT arms.worker_id,workers.name,workers.attribution_tag,"
+                "workers.last_error_json "
                 "FROM arms JOIN workers ON workers.id=arms.worker_id "
                 "WHERE arms.id=? AND arms.state='armed'",
                 (arm_id,),
@@ -518,6 +519,7 @@ class Store:
             last_error = _load(row["last_error_json"]) or {}
             details = {
                 "worker": row["name"],
+                "tag": row["attribution_tag"],
                 "queued": queued,
                 "event_id": event["id"] if event else 0,
                 "error": last_error.get("message"),
@@ -566,10 +568,17 @@ class Store:
         state: WorkerState | None = None,
         active_only: bool = False,
         limit: int | None = None,
+        tag: str | None = None,
+        prefix: str | None = None,
     ) -> list[JsonObject]:
         with closing(self._connect()) as connection:
             return self._worker_status_rows(
-                connection, state=state, active_only=active_only, limit=limit
+                connection,
+                state=state,
+                active_only=active_only,
+                limit=limit,
+                tag=tag,
+                prefix=prefix,
             )
 
     def worker_status_listing(
@@ -578,15 +587,32 @@ class Store:
         state: WorkerState | None = None,
         active_only: bool = False,
         limit: int | None = None,
+        tag: str | None = None,
+        prefix: str | None = None,
     ) -> tuple[list[JsonObject], dict[str, int]]:
         with closing(self._connect()) as connection:
             connection.execute("BEGIN")
             rows = self._worker_status_rows(
-                connection, state=state, active_only=active_only, limit=limit
+                connection,
+                state=state,
+                active_only=active_only,
+                limit=limit,
+                tag=tag,
+                prefix=prefix,
             )
+            term_clauses = ["state IN ('interrupted','failed','stopped')"]
+            term_params: list[Any] = []
+            if tag is not None:
+                term_clauses.append("attribution_tag=?")
+                term_params.append(tag)
+            if prefix is not None:
+                clause, p_params = self.prefix_clause(prefix)
+                term_clauses.append(clause)
+                term_params.extend(p_params)
             counts = connection.execute(
-                "SELECT state, COUNT(*) AS count FROM workers "
-                "WHERE state IN ('interrupted','failed','stopped') GROUP BY state"
+                f"SELECT state, COUNT(*) AS count FROM workers "  # noqa: S608
+                f"WHERE {' AND '.join(term_clauses)} GROUP BY state",
+                term_params,
             ).fetchall()
         return rows, {row["state"]: row["count"] for row in counts}
 
@@ -597,15 +623,26 @@ class Store:
         state: WorkerState | None,
         active_only: bool,
         limit: int | None,
+        tag: str | None = None,
+        prefix: str | None = None,
     ) -> list[JsonObject]:
-        where = (
-            " WHERE state=?"
-            if state is not None
-            else (" WHERE state IN ('idle','running')" if active_only else "")
-        )
-        params: tuple[str | int, ...] = (state,) if state is not None else ()
+        clauses: list[str] = []
+        params: list[Any] = []
+        if state is not None:
+            clauses.append("state=?")
+            params.append(state)
+        elif active_only:
+            clauses.append("state IN ('idle','running')")
+        if tag is not None:
+            clauses.append("attribution_tag=?")
+            params.append(tag)
+        if prefix is not None:
+            clause, p_params = self.prefix_clause(prefix)
+            clauses.append(clause)
+            params.extend(p_params)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         if limit is not None:
-            params += (limit,)
+            params.append(limit)
         workers = connection.execute(
             "SELECT id,name,provider,state,config_json,attribution_tag,workspace,"  # noqa: S608
             "created_at,updated_at,active_turn_id,provider_identity_json,"
@@ -1056,6 +1093,15 @@ class Store:
         if last_code < 0x10FFFF:
             return "(name >= ? AND name < ?)", [prefix, prefix[:-1] + chr(last_code + 1)]
         return "substr(name, 1, ?) = ?", [len(prefix), prefix]
+
+    def count_active_by_tag(self, tag: str) -> int:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) FROM workers WHERE attribution_tag=? "
+                "AND state IN ('idle','running')",
+                (tag,),
+            ).fetchone()
+        return int(row[0])
 
     @staticmethod
     def fetch_usage_reports(

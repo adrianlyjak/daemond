@@ -2228,3 +2228,33 @@ async def test_acp_claude_bare_wire_payload_across_new_resume_and_fork(
                 "mode": "append",
                 "content": [{"type": "text", "text": "Stay concise."}],
             }
+
+
+@pytest.mark.asyncio
+async def test_acp_spawn_wait_timeout_preserves_cancel_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = _install_fake_server(tmp_path)
+    monkeypatch.setenv("FAKE_ACP_STATE", str(tmp_path / "cancel_usage_state.json"))
+    monkeypatch.setenv("FAKE_ACP_PROVIDER", "claude")
+    store = Store(tmp_path / "acp_cancel_usage.sqlite3")
+    supervisor = Supervisor(store, state_dir=tmp_path)
+    await supervisor.initialize()
+    try:
+        result = await supervisor.spawn(
+            name="acp-timeout",
+            provider=Provider.CLAUDE,
+            workspace=str(tmp_path),
+            config={"acp_command": [sys.executable, "-u", str(server)]},
+            prompt="SLOW:cancel-usage",
+            wait=True,
+            timeout=0.4,
+        )
+        assert result["outcome"] == "timed_out"
+        assert result["timed_out"] is True
+        assert result["worker"]["state"] == "stopped"
+        assert result["usage"]["new_input_tokens"] == 5
+        assert result["usage"]["output_tokens"] == 1
+        assert store.pending_delivery_count(result["worker"]["id"]) == 0
+    finally:
+        await supervisor.close()

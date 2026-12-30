@@ -23,6 +23,7 @@ from .models import (
     Event,
     InboxMessage,
     JsonObject,
+    LimitExceeded,
     MessageMode,
     Provider,
     SelectorKind,
@@ -38,7 +39,7 @@ from .models import (
 from .protocol import MAX_RESULT_BYTES, AdapterFactory, ProviderError, encode_frame
 from .store import Store
 from .usage import usage_observation
-from .usage_report import SpendCache
+from .usage_report import SpendCache, query_usage
 
 TERMINAL_EVENT_KINDS = {
     "turn.completed": "completed",
@@ -75,6 +76,7 @@ class Supervisor:
         self.store = store
         self.adapter_factory = adapter_factory
         self.state_dir = state_dir
+        self._codex_sessions_dir = codex_sessions_dir
         self._locks: dict[str, asyncio.Lock] = {}
         self._budget_lock = asyncio.Lock()
         self._spend_cache = SpendCache(codex_sessions_dir=codex_sessions_dir)
@@ -192,6 +194,14 @@ class Supervisor:
             self._start_arm_timer(arm)
         for arm in self.store.list_arms(states=("due", "running"), limit=None):
             self._schedule_arm_execution(arm.id)
+        for worker in self.store.list_workers():
+            if (
+                worker.state is WorkerState.IDLE
+                and worker.config.get("stop_on_finish")
+                and not self.store.pending_messages(worker.id)
+                and self.store.latest_event(worker.id, kind="turn.completed") is not None
+            ):
+                self._spawn_background(self._auto_stop_finished_worker(worker.id))
         return ambiguous
 
     def _release_foreign_adapter(self, worker_id: str) -> None:
@@ -236,7 +246,23 @@ class Supervisor:
         dispatcher_session_id: str | None = None,
         dispatcher_session_kind: str | None = None,
         arm: JsonObject | None = None,
+        max_active: int | None = None,
+        wait: bool = False,
+        timeout: float | None = None,
     ) -> JsonObject:
+        if not isinstance(wait, bool):
+            raise ValueError("wait must be a boolean")
+        if timeout is not None:
+            if not wait:
+                raise ValueError("--timeout requires --wait")
+            if (
+                isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or not 0 < timeout < float("inf")
+            ):
+                raise ValueError("--timeout must be positive and finite")
+        if wait and prompt is None:
+            raise ValueError("--wait requires a prompt")
         path = Path(workspace).expanduser().resolve()
         if not path.is_dir():
             raise ValueError(f"workspace is not a directory: {path}")
@@ -255,8 +281,17 @@ class Supervisor:
                 arm.get("path"),
             )
         checked_tag = validated_attribution_tag(attribution_tag)
+        if max_active is not None:
+            if isinstance(max_active, bool) or not isinstance(max_active, int) or max_active < 1:
+                raise ValueError("--max-active must be a positive integer")
+            if checked_tag is None:
+                raise ValueError("--max-active requires --tag")
         async with self._budget_lock:
             self._check_budgets(name=name, attribution_tag=checked_tag, provider=provider_kind)
+            if max_active is not None and checked_tag is not None:
+                active = self.store.count_active_by_tag(checked_tag)
+                if active >= max_active:
+                    raise LimitExceeded(tag=checked_tag, active_count=active, max_active=max_active)
             worker = self.store.create_worker(
                 name=name,
                 provider=provider_kind,
@@ -268,20 +303,69 @@ class Supervisor:
             )
         result: JsonObject = {"worker": worker.to_dict()}
         delivery_failed = False
+        timed_out_during_send = False
+        wait_deadline = (
+            asyncio.get_running_loop().time() + timeout if wait and timeout is not None else None
+        )
         if prompt is not None:
             try:
-                message = await self.send(worker.id, prompt, MessageMode.AUTO)
+                if wait_deadline is not None:
+                    remaining = max(0.0, wait_deadline - asyncio.get_running_loop().time())
+                    message = await asyncio.wait_for(
+                        self.send(worker.id, prompt, MessageMode.AUTO), timeout=remaining
+                    )
+                else:
+                    message = await self.send(worker.id, prompt, MessageMode.AUTO)
             except BudgetExceeded:
                 self.store.delete_worker(worker.id)
                 raise
-            result["message"] = message.to_dict()
-            result["worker"] = self.store.get_worker(worker.id).to_dict()
-            delivery_failed = message.result is DeliveryResult.FAILED
-        if checked_arm is not None and not delivery_failed:
+            except TimeoutError:
+                timed_out_during_send = True
+                await self.stop(worker.id)
+                result["worker"] = self.store.get_worker(worker.id).to_dict()
+            else:
+                result["message"] = message.to_dict()
+                result["worker"] = self.store.get_worker(worker.id).to_dict()
+                delivery_failed = message.result is DeliveryResult.FAILED
+        if checked_arm is not None and not delivery_failed and not timed_out_during_send:
             arm_argv, arm_cwd, arm_deadline, arm_path = checked_arm
             result["arm"] = await self.arm(
                 worker.id, arm_argv, arm_cwd, arm_deadline, path=arm_path
             )
+        if wait and not delivery_failed:
+            if timed_out_during_send:
+                outcome = "timed_out"
+                timed_out = True
+            else:
+                remaining_wait = (
+                    max(0.0, wait_deadline - asyncio.get_running_loop().time())
+                    if wait_deadline is not None
+                    else None
+                )
+                waited = await self.wait([worker.id], timeout=remaining_wait)
+                worker_wait = waited["workers"][worker.name]
+                timed_out = bool(waited["timed_out"])
+                outcome = str(worker_wait["outcome"])
+                if timed_out:
+                    await self.stop(worker.id)
+                elif checked_config.get("stop_on_finish"):
+                    await self._auto_stop_finished_worker(worker.id)
+            final_event = self.store.latest_event(worker.id, kind="assistant.message")
+            final_text = (
+                final_event.payload.get("text")
+                if final_event is not None and isinstance(final_event.payload.get("text"), str)
+                else None
+            )
+            usage_rows = query_usage(
+                self.store.path,
+                workers=[worker.id],
+                codex_sessions_dir=self._codex_sessions_dir,
+            )["workers"]
+            result["worker"] = self.store.get_worker(worker.id).to_dict()
+            result["outcome"] = outcome
+            result["timed_out"] = timed_out
+            result["final_message"] = final_text
+            result["usage"] = usage_rows[0] if usage_rows else None
         return result
 
     @staticmethod
@@ -291,6 +375,7 @@ class Supervisor:
         if unknown:
             raise ValueError(f"unsupported fork config overrides: {', '.join(unknown)}")
         merged = dict(source_worker.config)
+        merged.pop("stop_on_finish", None)
         for key in ("model", "reasoning_effort", "system_prompt"):
             if key in overrides and overrides[key] is not None:
                 if key == "system_prompt" and source_worker.provider in (
@@ -719,6 +804,11 @@ class Supervisor:
                     return self._fail_without_io(
                         message, "stopped_during_delivery", "worker stopped during delivery"
                     )
+                self._finish_exception(
+                    message,
+                    RuntimeError("delivery cancelled before provider acknowledgment"),
+                    ambiguous=True,
+                )
                 raise
             except Exception as error:
                 self._persist_adapter_identity(worker.id, adapter)
@@ -780,9 +870,16 @@ class Supervisor:
         self, worker_id: str, message: InboxMessage, error: BudgetExceeded
     ) -> InboxMessage:
         finished = self._fail_without_io(message, error.code, str(error))
-        if self.store.get_worker(worker_id).state in (WorkerState.IDLE, WorkerState.INTERRUPTED):
+        worker = self.store.get_worker(worker_id)
+        if worker.state in (WorkerState.IDLE, WorkerState.INTERRUPTED):
             for pending in self.store.pending_messages(worker_id):
                 self._fail_without_io(pending, error.code, str(error))
+            if (
+                worker.state is WorkerState.IDLE
+                and worker.config.get("stop_on_finish")
+                and self.store.latest_event(worker_id, kind="turn.completed") is not None
+            ):
+                self._spawn_background(self._auto_stop_finished_worker(worker_id))
         return finished
 
     def _finish_exception(
@@ -884,11 +981,17 @@ class Supervisor:
         state: WorkerState | None = None,
         include_all: bool = False,
         limit: int | None = None,
+        tag: str | None = None,
+        prefix: str | None = None,
     ) -> JsonObject:
         if limit is not None and (
             isinstance(limit, bool) or not isinstance(limit, int) or limit < 1
         ):
             raise ValueError("--limit must be positive")
+        checked_tag = validated_selector(SelectorKind.TAG, tag)[1] if tag is not None else None
+        checked_prefix = (
+            validated_selector(SelectorKind.PREFIX, prefix)[1] if prefix is not None else None
+        )
         if reference is None:
             effective_limit = (
                 limit if limit is not None else (100 if include_all and state is None else None)
@@ -897,6 +1000,8 @@ class Supervisor:
                 state=WorkerState(state) if state is not None else None,
                 active_only=state is None and not include_all,
                 limit=effective_limit,
+                tag=checked_tag,
+                prefix=checked_prefix,
             )
             for row in rows:
                 if row["state"] in omitted:
@@ -905,8 +1010,16 @@ class Supervisor:
                 "workers": rows,
                 "omitted_terminal": {k: v for k, v in omitted.items() if v > 0},
             }
-        if state is not None or include_all or limit is not None:
-            raise ValueError("--state, --all and --limit are only valid when listing workers")
+        if (
+            state is not None
+            or include_all
+            or limit is not None
+            or checked_tag is not None
+            or checked_prefix is not None
+        ):
+            raise ValueError(
+                "--state, --all, --limit, --tag and --prefix are only valid when listing workers"
+            )
 
         worker = self.store.get_worker(reference)
         latest = self.store.latest_event(worker.id)
@@ -1158,11 +1271,39 @@ class Supervisor:
             process=None,
             last_error=last_error,
         )
-        self.store.append_event(worker.id, "worker.stopped", {"resumable": True})
+        stopped_payload: JsonObject = {"resumable": True}
+        if reason != "explicit_stop":
+            stopped_payload["reason"] = reason
+        self.store.append_event(worker.id, "worker.stopped", stopped_payload)
         await self._notify_events()
         self._adapters.pop(worker.id, None)
         self._native_adapters.discard(worker.id)
         self._cancel_idle_timer(worker.id)
+
+    async def _auto_stop_finished_worker(self, worker_id: str) -> None:
+        lock = self._locks.setdefault(worker_id, asyncio.Lock())
+        async with lock:
+            worker = self.store.get_worker(worker_id)
+            if worker.state is not WorkerState.IDLE or self.store.pending_messages(worker_id):
+                return
+            if (adapter := self._adapters.get(worker_id)) is not None:
+                await self._stop_with_adapter(worker, adapter, reason="stop_on_finish")
+            else:
+                self.store.update_worker(
+                    worker.id,
+                    state=WorkerState.STOPPED,
+                    active_turn_id=None,
+                    process=None,
+                )
+                self.store.append_event(
+                    worker.id,
+                    "worker.stopped",
+                    {"resumable": True, "reason": "stop_on_finish"},
+                )
+                self._cancel_idle_timer(worker.id)
+            if (arm := self.store.worker_arm(worker_id)) is not None and arm.state == "armed":
+                self._settle_arm(arm, "completed")
+            await self._notify_events()
 
     def _adapter_config(self, worker: Worker) -> JsonObject:
         config = dict(worker.config)
@@ -1272,6 +1413,8 @@ class Supervisor:
                 )
                 if state is WorkerState.IDLE and (queued := self.store.pending_messages(worker_id)):
                     self._spawn_background(self._deliver_accepted(queued[0].id))
+                elif state is WorkerState.IDLE and worker.config.get("stop_on_finish"):
+                    self._spawn_background(self._auto_stop_finished_worker(worker_id))
                 elif state in (WorkerState.IDLE, WorkerState.FAILED):
                     self._schedule_adapter_reap(worker_id)
         await self._notify_events()
@@ -1412,12 +1555,27 @@ class Supervisor:
                     if worker.state is WorkerState.IDLE:
                         if self.store.pending_delivery_count(worker_id):
                             return
+                        if (
+                            worker.config.get("stop_on_finish")
+                            and self.store.latest_event(worker_id, kind="turn.completed")
+                            is not None
+                        ):
+                            return
                         outcome = "completed"
+                    elif worker.state is WorkerState.STOPPED:
+                        stopped_event = self.store.latest_event(worker_id, kind="worker.stopped")
+                        if (
+                            worker.config.get("stop_on_finish")
+                            and stopped_event is not None
+                            and stopped_event.payload.get("reason") == "stop_on_finish"
+                        ):
+                            outcome = "completed"
+                        else:
+                            outcome = "stopped"
                     else:
                         outcome = {
                             WorkerState.FAILED: "failed",
                             WorkerState.INTERRUPTED: "interrupted",
-                            WorkerState.STOPPED: "stopped",
                         }[worker.state]
                 self._settle_arm(arm, outcome)
         finally:
@@ -1482,6 +1640,10 @@ class Supervisor:
                 env["HENCHY_ERROR"] = str(details["error"])
             else:
                 env.pop("HENCHY_ERROR", None)
+            if details.get("tag"):
+                env["HENCHY_TAG"] = str(details["tag"])
+            else:
+                env.pop("HENCHY_TAG", None)
             exit_code: int | None = None
             error: JsonObject | None = None
             output = ""

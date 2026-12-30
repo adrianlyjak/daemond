@@ -78,20 +78,34 @@ class Client:
         if self.socket_path.exists() and self.daemon_version() != __version__:
             running_version = self.daemon_version()
             skew_reason: str | None = None
-            if (
-                operation == "spawn"
+            if operation == "spawn" and isinstance(params, dict):
+                config = params.get("config")
+                if isinstance(config, dict):
+                    if "system_prompt" in config and not _daemon_supports(
+                        running_version, _MIN_VERSION_SYSTEM_PROMPT
+                    ):
+                        skew_reason = "apply system_prompt"
+                    elif config.get("bare") and not _daemon_supports(
+                        running_version, _MIN_VERSION_BARE
+                    ):
+                        skew_reason = "apply bare"
+                    elif config.get("stop_on_finish") and not _daemon_supports(
+                        running_version, _MIN_VERSION_BUDGET
+                    ):
+                        skew_reason = "apply stop_on_finish"
+                if (
+                    skew_reason is None
+                    and (params.get("max_active") is not None or params.get("wait"))
+                    and not _daemon_supports(running_version, _MIN_VERSION_BUDGET)
+                ):
+                    skew_reason = "handle spawn options"
+            elif (
+                operation == "status"
                 and isinstance(params, dict)
-                and isinstance(params.get("config"), dict)
+                and (params.get("tag") is not None or params.get("prefix") is not None)
+                and not _daemon_supports(running_version, _MIN_VERSION_BUDGET)
             ):
-                config = params["config"]
-                if "system_prompt" in config and not _daemon_supports(
-                    running_version, _MIN_VERSION_SYSTEM_PROMPT
-                ):
-                    skew_reason = "apply system_prompt"
-                elif config.get("bare") and not _daemon_supports(
-                    running_version, _MIN_VERSION_BARE
-                ):
-                    skew_reason = "apply bare"
+                skew_reason = "filter status by tag or prefix"
             elif (
                 operation in ("fork", "set_model")
                 and not _daemon_supports(running_version, _MIN_VERSION_FORK_SET_MODEL)
