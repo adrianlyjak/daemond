@@ -1,0 +1,115 @@
+# henchy
+
+Simple, provider-agnostic, persistent local subagents over the Agent Client Protocol (ACP).
+
+Henchy keeps each worker's inbox, output events, usage counters, and provider session ID in a local SQLite database behind a Unix socket daemon. You can spawn Claude, Codex, or Antigravity (`agy`) workers from any terminal or parent agent, follow their output, send follow-ups, fork sessions, switch models, and let idle subprocesses stop and cold-resume without losing conversation history.
+
+```text
+henchy CLI
+    |
+    | Unix socket (0600)
+    v
+local daemon --> SQLite inbox, events, usage
+    |-- claude --> stdio ACP --> claude-agent-acp (reuses installed claude CLI)
+    |-- codex  --> stdio ACP --> codex-acp (reuses installed codex CLI)
+    `-- agy    --> stdio ACP --> agy acp --dangerously-skip-permissions
+```
+
+Zero runtime dependencies (Python 3.13+ standard library only). Henchy runs against your installed subscription-backed CLIs and strips `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY` from every worker environment.
+
+Docs: [adrianlyjak.github.io/henchy](https://adrianlyjak.github.io/henchy/)
+
+## Install
+
+Install with [`uv`](https://docs.astral.sh/uv/):
+
+```bash
+uv tool install git+https://github.com/adrianlyjak/henchy
+```
+
+Or from a local checkout:
+
+```bash
+uv tool install .
+```
+
+### Provider setup
+
+Each provider uses its existing local CLI login:
+
+- `claude`: install `@agentclientprotocol/claude-agent-acp` on `PATH` (or under `~/.local/share/henchy/acp`, or set `HENCHY_CLAUDE_ACP_BIN`). Henchy passes `CLAUDE_CODE_EXECUTABLE` so it reuses your installed `claude` CLI.
+- `codex`: install `@agentclientprotocol/codex-acp` on `PATH` (or under `~/.local/share/henchy/acp`, or set `HENCHY_CODEX_ACP_BIN`). Henchy passes `CODEX_PATH` so it reuses your installed `codex` CLI.
+- `agy`: built into the `agy` binary (`agy acp`). Override with `HENCHY_AGY_BIN`.
+
+## Quickstart
+
+The first command starts a local daemon for the state directory on demand. Every command prints JSON.
+
+```bash
+henchy spawn --name researcher --provider codex --cwd "$PWD" "Read the repository and report the main risk."
+henchy recv researcher --follow --timeout 2m
+henchy send researcher "Check the migration path too."
+henchy wait researcher --timeout 5m
+henchy fork researcher --name alt-plan "Try the alternate migration plan."
+henchy set-model researcher --model gpt-6-luna --reasoning-effort low
+henchy status
+henchy usage --since 2h --table
+henchy stop researcher
+```
+
+Pass `-` as the prompt for `spawn` or message for `send` to read from stdin. Use `--state-dir <dir>` for an isolated daemon and database:
+
+```bash
+henchy --state-dir /tmp/henchy-demo spawn --name demo --provider codex --cwd "$PWD" "Reply with READY."
+```
+
+## Core commands
+
+| Command | What it does |
+| --- | --- |
+| `spawn` | Create a durable named worker and start its first turn. Names are permanent; `send` resumes a stopped worker. |
+| `send` | Deliver a message (`--mode auto\|steer\|next\|interrupt`). Commits to SQLite before provider I/O. |
+| `recv` | Read append-only events (`--after CURSOR`, `--follow`, `--timeout`). Never consumes events. |
+| `wait` | Block until one or more workers reach a terminal turn state (`completed`, `failed`, `interrupted`, `stopped`). |
+| `status` | List active workers (`--all`, `--limit`, `--state`) or inspect one worker's full record, inbox, attribution, and context tokens. |
+| `history` | Inspect a worker's recorded events, attribution, and token usage. |
+| `fork` | Branch an idle or stopped worker's ACP session via `session/fork` into a new worker (optionally with a new `--cwd` or `--model`). |
+| `set-model` | Change an idle or stopped worker's `--model` and `--reasoning-effort` in place over ACP while keeping history. |
+| `arm` | Register a callback command to run when a worker finishes, fails, stops, or hits `--deadline` (default `2h`). Also available inline at the end of `spawn` or `fork` via `--arm <cmd> [args...]`. |
+| `stop` | Close the provider subprocess (`session/close`) while keeping the worker and provider session ID in SQLite for cold resume. |
+| `usage` | Read-only token and cost rollup over `henchy.sqlite3` (`--prefix`, `--tag`, `--provider`, `--since`, `--until`, `--table`). |
+| `prune` | Preview or apply diagnostic payload retention (`--keep-days`, `--apply`, `--vacuum`). |
+| `daemon` | Inspect or control the local supervisor (`daemon status`, `daemon restart [--force]`, `daemon stop`). |
+
+## Delivery, durability, and isolation
+
+- **Mailbox semantics:** Every input is committed in SQLite before provider I/O. If the supervisor exits after submission begins but before provider acknowledgement is durable, Henchy records `ambiguous` rather than risking double delivery.
+- **Message modes:** `auto` uses mid-turn ACP `_session/steering` on Claude and Codex, and queues in SQLite on `agy`. `steer` requires an active steering-capable turn; `next` always queues; `interrupt` cancels the active turn and starts the replacement on the same warm session.
+- **Idle timeout and cold resume:** An inactive provider subprocess stops automatically after 5 minutes (`HENCHY_IDLE_TIMEOUT_SECONDS`, `0` disables). The worker row and provider session ID remain in SQLite, so the next `send` cold-resumes via `session/resume` or `session/load`.
+- **Safe upgrades:** A running daemon writes its version to `daemon.json`. On CLI upgrade, the CLI restarts an idle stale daemon automatically, and refuses to interrupt mid-turn workers unless you run `henchy daemon restart --force`.
+- **Completion hooks (`arm`):** Runs a command once (60s timeout) with `HENCHY_ARM_ID`, `HENCHY_WORKER`, `HENCHY_WORKER_ID`, `HENCHY_OUTCOME`, `HENCHY_QUEUED`, `HENCHY_EVENT_ID`, and optional `HENCHY_ERROR`.
+- **Retention:** Once a day, Henchy replaces `provider.raw` and `assistant.delta` payloads older than 30 days (`HENCHY_RETENTION_DAYS`, `0` disables) on stopped workers and deletes expired settled arm rows while preserving final assistant messages, cursors, and usage.
+
+## Provider options
+
+- `--bare`: runs a lean worker without user MCP servers, skills, plugins, or extra rules while keeping local file and shell tools working (inherited on `fork`, preserved across cold resume).
+- `--system-prompt <text>` / `--system-prompt-file <path>`: appends system instructions across `session/new`, `session/resume`, and `session/load` (`-` reads stdin).
+- `--model` / `--reasoning-effort`: applied via ACP `session/set_config_option` (with `session/set_model` fallback for combined `agy` model IDs like `gemini-4-neon-high`).
+- `--tag <tag>`: immutable attribution tag stored on the worker and exported as `HENCHY_ATTRIBUTION_TAG` alongside `HENCHY_WORKER_ID`.
+- **Permissions and sandboxes:** Claude defaults to `bypassPermissions` and supports `--permission-mode dontAsk` (denies `session/request_permission` client-side) plus automatic `/compact` at `--compact-tokens` (default `400000`, `0` disables). Codex defaults to `agent-full-access` and maps `--sandbox` / `--approval-policy`. `agy` runs `agy acp --dangerously-skip-permissions` and rejects Claude/Codex permission flags.
+
+## Development
+
+```bash
+uv sync --all-extras
+uv run ruff format --check .
+uv run ruff check .
+uv run ty check --error-on-warning
+uv audit --preview-features audit-command
+uv run pytest -q
+uv build
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

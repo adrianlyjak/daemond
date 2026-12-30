@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+    echo "usage: scripts/release current|major|minor|patch|VERSION" >&2
+}
+
+if [[ $# -ne 1 ]]; then
+    usage
+    exit 2
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+if [[ -n "$(git status --porcelain)" ]]; then
+    echo "release requires a clean working tree" >&2
+    exit 1
+fi
+
+release="$1"
+case "$release" in
+    current)
+        version="$(uv version --short)"
+        ;;
+    major|minor|patch)
+        uv version --bump "$release" --no-sync
+        version="$(uv version --short)"
+        ;;
+    [0-9]*.[0-9]*.[0-9]*)
+        uv version "$release" --no-sync
+        version="$(uv version --short)"
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac
+
+tag="v$version"
+if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+    echo "$tag already synchronized on origin"
+    exit 0
+fi
+if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+    if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+        echo "$tag exists locally at a different commit" >&2
+        exit 1
+    fi
+fi
+
+uv sync --all-extras --locked
+uv audit --preview-features audit-command
+uv run ruff format --check .
+uv run ruff check .
+uv run ty check --error-on-warning
+uv run pytest -q
+uv build
+
+if [[ "$release" != "current" ]]; then
+    branch="$(git branch --show-current)"
+    if [[ -z "$branch" ]]; then
+        echo "version bumps require a branch checkout" >&2
+        exit 1
+    fi
+    git add pyproject.toml uv.lock
+    git commit -m "release: $tag"
+fi
+
+if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+    git tag -a "$tag" -m "Henchy $tag"
+fi
+if [[ "$release" == "current" ]]; then
+    git push origin "refs/tags/$tag"
+    echo "released $tag from $(git rev-parse --short HEAD)"
+else
+    git push --atomic origin "HEAD:$branch" "refs/tags/$tag"
+    echo "released $tag from $branch"
+fi

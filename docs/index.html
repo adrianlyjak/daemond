@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>henchy(1) — persistent local subagents over ACP</title>
+  <meta name="description" content="Simple, provider-agnostic, persistent local subagents for Claude, Codex, and Antigravity over stdio ACP. Zero runtime dependencies.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <header class="man-bar" aria-label="Manual header">
+      <span class="man-id">HENCHY(1)</span>
+      <span class="man-mid">Local Subagent Supervisor</span>
+      <nav class="man-nav" aria-label="Repository links">
+        <a href="https://github.com/adrianlyjak/henchy">GitHub</a>
+        <a href="https://github.com/adrianlyjak/henchy/releases">Releases</a>
+        <a href="https://github.com/adrianlyjak/henchy/blob/main/SECURITY.md">Security</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>henchy</h1>
+        <p class="lead">
+          Persistent, provider-agnostic local subagents over stdio ACP. One SQLite mailbox, one Unix socket daemon, zero runtime dependencies.
+        </p>
+
+        <div class="install-bar">
+          <pre><code><span class="sigil">$</span> uv tool install git+https://github.com/adrianlyjak/henchy</code></pre>
+          <button type="button" class="copy-btn" data-copy="uv tool install git+https://github.com/adrianlyjak/henchy" aria-label="Copy install command">copy</button>
+        </div>
+
+        <dl class="facts">
+          <div>
+            <dt>Runtime</dt>
+            <dd>Python 3.13+ stdlib only</dd>
+          </div>
+          <div>
+            <dt>State</dt>
+            <dd>SQLite + <code>0600</code> Unix socket</dd>
+          </div>
+          <div>
+            <dt>Providers</dt>
+            <dd><code>claude</code>, <code>codex</code>, <code>agy</code></dd>
+          </div>
+          <div>
+            <dt>License</dt>
+            <dd>MIT</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section aria-labelledby="sec-arch">
+        <h2 id="sec-arch">Architecture</h2>
+        <p class="section-note">
+          Workers keep their inbox, append-only event log, usage counters, and provider session ID in SQLite while ACP subprocesses start, idle-stop, and cold-resume between turns.
+        </p>
+        <figure class="diagram" aria-label="Henchy architecture diagram">
+          <svg viewBox="0 0 720 184" role="img" aria-label="CLI talks over a 0600 Unix socket to a local daemon backed by SQLite, which supervises claude, codex, and agy over stdio ACP">
+            <g class="svg-edges" fill="none" stroke="currentColor" stroke-width="1.25">
+              <line x1="126" y1="92" x2="216" y2="92" />
+              <line x1="364" y1="92" x2="430" y2="92" />
+              <line x1="430" y1="34" x2="430" y2="150" />
+              <line x1="430" y1="34" x2="462" y2="34" />
+              <line x1="430" y1="92" x2="462" y2="92" />
+              <line x1="430" y1="150" x2="462" y2="150" />
+            </g>
+
+            <g class="svg-node">
+              <rect x="12" y="64" width="114" height="56" />
+              <text x="69" y="88" text-anchor="middle" class="svg-title">henchy CLI</text>
+              <text x="69" y="106" text-anchor="middle" class="svg-sub">JSON stdout</text>
+            </g>
+
+            <text x="171" y="82" text-anchor="middle" class="svg-edge-label">0600 socket</text>
+
+            <g class="svg-node svg-node-primary">
+              <rect x="216" y="54" width="148" height="76" />
+              <text x="290" y="82" text-anchor="middle" class="svg-title">local daemon</text>
+              <text x="290" y="100" text-anchor="middle" class="svg-sub">SQLite inbox &amp; events</text>
+              <text x="290" y="116" text-anchor="middle" class="svg-sub">arm hooks · idle reap</text>
+            </g>
+
+            <text x="398" y="82" text-anchor="middle" class="svg-edge-label">stdio</text>
+            <text x="398" y="106" text-anchor="middle" class="svg-edge-label">ACP</text>
+
+            <g class="svg-node">
+              <rect x="462" y="12" width="246" height="44" />
+              <text x="476" y="31" class="svg-title">claude</text>
+              <text x="476" y="46" class="svg-sub">claude-agent-acp → claude CLI</text>
+            </g>
+
+            <g class="svg-node">
+              <rect x="462" y="70" width="246" height="44" />
+              <text x="476" y="89" class="svg-title">codex</text>
+              <text x="476" y="104" class="svg-sub">codex-acp → codex CLI</text>
+            </g>
+
+            <g class="svg-node">
+              <rect x="462" y="128" width="246" height="44" />
+              <text x="476" y="147" class="svg-title">agy</text>
+              <text x="476" y="162" class="svg-sub">agy acp (built-in)</text>
+            </g>
+          </svg>
+        </figure>
+      </section>
+
+      <section aria-labelledby="sec-synopsis">
+        <h2 id="sec-synopsis">Synopsis</h2>
+        <p class="section-note">
+          The first command starts the daemon on demand. Every command prints machine-readable JSON.
+        </p>
+        <pre class="code-block"><code><span class="sigil">$</span> henchy spawn --name scout --provider codex "Audit the auth flow."
+<span class="sigil">$</span> henchy recv scout --follow --timeout 2m
+<span class="sigil">$</span> henchy send scout "Check token refresh paths too."
+<span class="sigil">$</span> henchy fork scout --name alt --cwd ../wt "Try the smaller patch."
+<span class="sigil">$</span> henchy set-model alt --model gpt-6-luna --reasoning-effort low
+<span class="sigil">$</span> henchy wait scout alt --timeout 5m
+<span class="sigil">$</span> henchy stop scout</code></pre>
+      </section>
+
+      <section aria-labelledby="sec-commands">
+        <h2 id="sec-commands">Commands</h2>
+        <table class="man-table">
+          <thead>
+            <tr>
+              <th scope="col">Command</th>
+              <th scope="col">Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>spawn</code></td>
+              <td>Create a durable named worker and start its first turn. Accepts <code>--bare</code>, <code>--system-prompt</code>, <code>--tag</code>, and trailing <code>--arm &lt;cmd&gt;</code>.</td>
+            </tr>
+            <tr>
+              <td><code>send</code></td>
+              <td>Deliver input (<code>auto</code>, <code>steer</code>, <code>next</code>, or <code>interrupt</code>). Commits to SQLite before provider I/O; cold-resumes stopped workers.</td>
+            </tr>
+            <tr>
+              <td><code>recv</code></td>
+              <td>Stream append-only events with <code>--after CURSOR</code> and <code>--follow</code>. Non-destructive cursors.</td>
+            </tr>
+            <tr>
+              <td><code>wait</code></td>
+              <td>Block until named workers settle (<code>completed</code>, <code>failed</code>, <code>interrupted</code>, or <code>stopped</code>).</td>
+            </tr>
+            <tr>
+              <td><code>status</code></td>
+              <td>List active workers with context token usage, or inspect one worker's full record, inbox, and attribution.</td>
+            </tr>
+            <tr>
+              <td><code>fork</code></td>
+              <td>Branch an idle or stopped worker over ACP <code>session/fork</code> into a new worker, optionally in a new <code>--cwd</code>.</td>
+            </tr>
+            <tr>
+              <td><code>set-model</code></td>
+              <td>Switch an idle or stopped worker's model and reasoning effort in place without losing history.</td>
+            </tr>
+            <tr>
+              <td><code>arm</code></td>
+              <td>Run a local hook once when a worker stops making progress or hits <code>--deadline</code> (default 2h).</td>
+            </tr>
+            <tr>
+              <td><code>stop</code></td>
+              <td>Close the provider subprocess cleanly while keeping the session ID in SQLite for cold resume.</td>
+            </tr>
+            <tr>
+              <td><code>usage</code></td>
+              <td>Read-only token and API-equivalent cost rollup across workers (<code>--since</code>, <code>--tag</code>, <code>--table</code>).</td>
+            </tr>
+            <tr>
+              <td><code>prune</code></td>
+              <td>Preview or apply 30-day diagnostic payload retention without dropping cursors or final messages.</td>
+            </tr>
+            <tr>
+              <td><code>daemon</code></td>
+              <td>Inspect or restart the local supervisor (<code>status</code>, <code>restart [--force]</code>, <code>stop</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section aria-labelledby="sec-providers">
+        <h2 id="sec-providers">Providers</h2>
+        <p class="section-note">
+          Henchy reuses your local CLI subscriptions and strips <code>ANTHROPIC_API_KEY</code>, <code>OPENAI_API_KEY</code>, <code>CODEX_API_KEY</code>, <code>GEMINI_API_KEY</code>, and <code>GOOGLE_API_KEY</code> from worker environments.
+        </p>
+        <table class="man-table provider-table">
+          <thead>
+            <tr>
+              <th scope="col">Provider</th>
+              <th scope="col">ACP adapter</th>
+              <th scope="col">Live steer</th>
+              <th scope="col">Isolation &amp; modes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>claude</code></td>
+              <td><code>claude-agent-acp</code></td>
+              <td>Yes</td>
+              <td><code>--bare</code>, <code>--permission-mode dontAsk</code>, auto <code>/compact</code></td>
+            </tr>
+            <tr>
+              <td><code>codex</code></td>
+              <td><code>codex-acp</code></td>
+              <td>Yes</td>
+              <td><code>--bare</code> profile, <code>--sandbox</code>, <code>--approval-policy</code></td>
+            </tr>
+            <tr>
+              <td><code>agy</code></td>
+              <td><code>agy acp</code></td>
+              <td>Queued</td>
+              <td><code>--bare</code> <code>--gemini-dir</code>, append prompt on <code>fork</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section aria-labelledby="sec-invariants">
+        <h2 id="sec-invariants">Design invariants</h2>
+        <ul class="invariants">
+          <li><strong>Durable before I/O.</strong> Every prompt commits to SQLite before touching a subprocess. A mid-submission crash records <code>ambiguous</code> rather than silently double-sending.</li>
+          <li><strong>Tight local permissions.</strong> State directories stay <code>0700</code>; Unix sockets, daemon locks, and shared auth locks stay <code>0600</code>.</li>
+          <li><strong>Idle reaping without amnesia.</strong> Inactive adapters stop after 5 minutes (<code>HENCHY_IDLE_TIMEOUT_SECONDS</code>) and cold-resume transparently on the next <code>send</code>.</li>
+          <li><strong>Safe upgrades.</strong> Stale idle daemons restart automatically on CLI upgrade; mid-turn workers block automatic restarts until idle or <code>daemon restart --force</code>.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="man-bar man-footer">
+      <span>HENCHY(1)</span>
+      <span>MIT License · Python 3.13+</span>
+      <a href="https://github.com/adrianlyjak/henchy">adrianlyjak/henchy</a>
+    </footer>
+  </div>
+
+  <script>
+    for (const btn of document.querySelectorAll(".copy-btn")) {
+      btn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy || "");
+          btn.textContent = "copied";
+          setTimeout(() => { btn.textContent = "copy"; }, 1400);
+        } catch {
+          btn.textContent = "failed";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
