@@ -1,8 +1,8 @@
 # henchy
 
-Simple, provider-agnostic, persistent local subagents over the Agent Client Protocol (ACP).
+Your coding agent can shell out to `claude -p` or `codex exec`, but once a run starts it cannot check in on it, steer it, or pick the conversation back up. `henchy` gives your main coding agent one CLI for running Claude, Codex, and Antigravity as persistent background subagents over the Agent Client Protocol (ACP).
 
-Henchy keeps each worker's inbox, output events, usage counters, and provider session ID in a local SQLite database behind a Unix socket daemon. You can spawn Claude, Codex, or Antigravity (`agy`) workers from any terminal or parent agent, follow their output, send follow-ups, fork sessions, switch models, and let idle subprocesses stop and cold-resume without losing conversation history.
+Each worker keeps its inbox, output events, usage counters, and provider session ID in SQLite behind a local Unix socket daemon, so your agent can follow output, send follow-ups, fork a session, switch models, or cold-resume a worker after its process stops.
 
 ```text
 henchy CLI
