@@ -115,6 +115,7 @@ jobs:
             dist/*
 
   publish-pypi:
+    if: github.repository == 'adrianlyjak/henchy'
     needs:
       - build
       - release
