@@ -24,7 +24,7 @@ Docs: [adrianlyjak.github.io/henchy](https://adrianlyjak.github.io/henchy/)
 Install with [`uv`](https://docs.astral.sh/uv/):
 
 ```bash
-uv tool install git+https://github.com/adrianlyjak/henchy
+uv tool install henchy
 ```
 
 Or from a local checkout:
