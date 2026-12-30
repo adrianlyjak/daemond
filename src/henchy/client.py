@@ -24,6 +24,7 @@ _VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 _MIN_VERSION_SYSTEM_PROMPT = (0, 8, 0)
 _MIN_VERSION_FORK_SET_MODEL = (0, 9, 0)
 _MIN_VERSION_BARE = (0, 10, 0)
+_MIN_VERSION_BUDGET = (0, 13, 0)
 
 
 def _parse_release_tuple(version: str | None) -> tuple[int, int, int] | None:
@@ -91,8 +92,12 @@ class Client:
                     running_version, _MIN_VERSION_BARE
                 ):
                     skew_reason = "apply bare"
-            elif operation in ("fork", "set_model") and not _daemon_supports(
-                running_version, _MIN_VERSION_FORK_SET_MODEL
+            elif (
+                operation in ("fork", "set_model")
+                and not _daemon_supports(running_version, _MIN_VERSION_FORK_SET_MODEL)
+            ) or (
+                operation in ("budget_set", "budget_list", "budget_clear")
+                and not _daemon_supports(running_version, _MIN_VERSION_BUDGET)
             ):
                 skew_reason = f"handle {operation}"
             if skew_reason is not None:

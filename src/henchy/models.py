@@ -91,8 +91,39 @@ class WorkerState(StrEnum):
     STOPPED = "stopped"
 
 
+class SelectorKind(StrEnum):
+    TAG = "tag"
+    PREFIX = "prefix"
+
+
 class HenchyError(Exception):
     code: str
+
+
+class BudgetExceeded(HenchyError):
+    code = "budget_exceeded"
+
+    def __init__(
+        self,
+        *,
+        selector_kind: SelectorKind,
+        selector_value: str,
+        provider: Provider | None,
+        spent_usd: float,
+        max_usd: float,
+    ) -> None:
+        self.selector_kind = selector_kind
+        self.selector_value = selector_value
+        self.provider = provider
+        self.spent_usd = spent_usd
+        self.max_usd = max_usd
+        scope = f"{selector_kind.value}={selector_value!r}"
+        if provider is not None:
+            scope += f" provider={provider.value}"
+        super().__init__(
+            f"budget exceeded for {scope}: estimated spend ${spent_usd:.4f} "
+            f"reached cap ${max_usd:.4f}"
+        )
 
 
 class NameTaken(HenchyError):
@@ -520,6 +551,51 @@ class DeliveryAck:
 
     def to_dict(self) -> JsonObject:
         return asdict(self)
+
+
+def validated_selector(
+    selector_kind: str | SelectorKind, selector_value: str
+) -> tuple[SelectorKind, str]:
+    kind = SelectorKind(selector_kind)
+    if not isinstance(selector_value, str) or not selector_value.strip() or "\0" in selector_value:
+        raise ValueError(f"{kind.value} selector must be a non-empty string without NUL bytes")
+    if kind is SelectorKind.TAG:
+        tag = validated_attribution_tag(selector_value)
+        if tag is None:
+            raise ValueError("tag selector must be non-empty")
+        return kind, tag
+    if len(selector_value) > MAX_ATTRIBUTION_TAG_LENGTH:
+        raise ValueError(f"prefix selector exceeds {MAX_ATTRIBUTION_TAG_LENGTH} characters")
+    return kind, selector_value
+
+
+@dataclass(frozen=True, slots=True)
+class Budget:
+    id: str
+    selector_kind: SelectorKind
+    selector_value: str
+    provider: Provider | None
+    max_usd: float
+    created_at: str
+    updated_at: str
+
+    def matches(self, *, name: str, attribution_tag: str | None, provider: Provider) -> bool:
+        if self.provider is not None and provider is not self.provider:
+            return False
+        if self.selector_kind is SelectorKind.TAG:
+            return attribution_tag == self.selector_value
+        return name.startswith(self.selector_value)
+
+    def to_dict(self) -> JsonObject:
+        return {
+            "id": self.id,
+            "selector_kind": str(self.selector_kind),
+            "selector_value": self.selector_value,
+            "provider": str(self.provider) if self.provider is not None else None,
+            "max_usd": self.max_usd,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,6 +11,7 @@ from typing import Any
 from .models import (
     TURN_TERMINAL_KINDS,
     Arm,
+    Budget,
     DeliveryResult,
     DeliveryState,
     Event,
@@ -19,6 +20,7 @@ from .models import (
     MessageMode,
     NameTaken,
     Provider,
+    SelectorKind,
     UsageBasis,
     UsageReport,
     UsageScope,
@@ -247,6 +249,17 @@ class Store:
                     ON usage_reports(worker_id,report_key) WHERE basis='incremental';
                 CREATE UNIQUE INDEX IF NOT EXISTS usage_reports_cumulative
                     ON usage_reports(worker_id,report_key,counters_json) WHERE basis='cumulative';
+                CREATE TABLE IF NOT EXISTS budgets (
+                    id TEXT PRIMARY KEY,
+                    selector_kind TEXT NOT NULL CHECK (selector_kind IN ('tag','prefix')),
+                    selector_value TEXT NOT NULL,
+                    provider TEXT NOT NULL DEFAULT ''
+                        CHECK (provider IN ('','claude','codex','agy')),
+                    max_usd REAL NOT NULL CHECK (max_usd >= 0),
+                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                    UNIQUE(selector_kind, selector_value, provider)
+                );
                 """
             )
             columns = {row[1] for row in connection.execute("PRAGMA table_info(workers)")}
@@ -273,6 +286,9 @@ class Store:
             if "path" not in arm_columns:
                 connection.execute("ALTER TABLE arms ADD COLUMN path TEXT")
             self._widen_provider_check(connection)
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS workers_attribution_tag ON workers(attribution_tag)"
+            )
 
     @staticmethod
     def _widen_provider_check(connection: sqlite3.Connection) -> None:
@@ -965,6 +981,158 @@ class Store:
             counters=_load(row["counters_json"]),
             source=_load(row["source_json"]),
             created_at=row["created_at"],
+        )
+
+    def set_budget(
+        self,
+        *,
+        selector_kind: SelectorKind,
+        selector_value: str,
+        max_usd: float,
+        provider: Provider | None = None,
+    ) -> Budget:
+        provider_key = str(provider) if provider is not None else ""
+        budget_id = str(uuid.uuid4())
+        with self.transaction(immediate=True) as connection:
+            connection.execute(
+                "INSERT INTO budgets(id,selector_kind,selector_value,provider,max_usd) "
+                "VALUES(?,?,?,?,?) "
+                "ON CONFLICT(selector_kind,selector_value,provider) DO UPDATE SET "
+                "max_usd=excluded.max_usd, "
+                "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+                (budget_id, str(selector_kind), selector_value, provider_key, max_usd),
+            )
+            row = connection.execute(
+                "SELECT * FROM budgets WHERE selector_kind=? AND selector_value=? AND provider=?",
+                (str(selector_kind), selector_value, provider_key),
+            ).fetchone()
+        return self._budget(row)
+
+    def list_budgets(
+        self,
+        *,
+        selector_kind: SelectorKind | None = None,
+        selector_value: str | None = None,
+        provider: Provider | None = None,
+    ) -> list[Budget]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if selector_kind is not None:
+            clauses.append("selector_kind=?")
+            params.append(str(selector_kind))
+        if selector_value is not None:
+            clauses.append("selector_value=?")
+            params.append(selector_value)
+        if provider is not None:
+            clauses.append("provider=?")
+            params.append(str(provider))
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT * FROM budgets{where} "  # noqa: S608
+                "ORDER BY selector_kind,selector_value,provider",
+                params,
+            ).fetchall()
+        return [self._budget(row) for row in rows]
+
+    def clear_budget(
+        self,
+        *,
+        selector_kind: SelectorKind,
+        selector_value: str,
+        provider: Provider | None = None,
+    ) -> bool:
+        provider_key = str(provider) if provider is not None else ""
+        with self.transaction(immediate=True) as connection:
+            deleted = connection.execute(
+                "DELETE FROM budgets WHERE selector_kind=? AND selector_value=? AND provider=?",
+                (str(selector_kind), selector_value, provider_key),
+            ).rowcount
+        return bool(deleted)
+
+    @staticmethod
+    def prefix_clause(prefix: str) -> tuple[str, list[Any]]:
+        last_code = ord(prefix[-1])
+        if last_code < 0x10FFFF:
+            return "(name >= ? AND name < ?)", [prefix, prefix[:-1] + chr(last_code + 1)]
+        return "substr(name, 1, ?) = ?", [len(prefix), prefix]
+
+    @staticmethod
+    def fetch_usage_reports(
+        connection: sqlite3.Connection,
+        worker_ids: Collection[str],
+        *,
+        since_iso: str | None = None,
+        until_iso: str | None = None,
+    ) -> dict[str, list[sqlite3.Row]]:
+        ids = list(worker_ids)
+        if not ids:
+            return {}
+        grouped: dict[str, list[sqlite3.Row]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            clauses = [f"worker_id IN ({placeholders})"]
+            params: list[Any] = list(chunk)
+            if since_iso is not None:
+                clauses.append("created_at >= ?")
+                params.append(since_iso)
+            if until_iso is not None:
+                clauses.append("created_at <= ?")
+                params.append(until_iso)
+            rows = connection.execute(
+                "SELECT worker_id,basis,report_key,counters_json,created_at "  # noqa: S608
+                f"FROM usage_reports WHERE {' AND '.join(clauses)} ORDER BY id",
+                params,
+            ).fetchall()
+            for row in rows:
+                grouped.setdefault(str(row["worker_id"]), []).append(row)
+        return grouped
+
+    def selector_workers(
+        self,
+        selector_kind: SelectorKind,
+        selector_value: str,
+        provider: Provider | None = None,
+    ) -> list[sqlite3.Row]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if selector_kind is SelectorKind.TAG:
+            clauses.append("attribution_tag=?")
+            params.append(selector_value)
+        else:
+            clause, p_params = self.prefix_clause(selector_value)
+            clauses.append(clause)
+            params.extend(p_params)
+        if provider is not None:
+            clauses.append("provider=?")
+            params.append(str(provider))
+        where = " AND ".join(clauses)
+        with closing(self._connect()) as connection:
+            return connection.execute(
+                "SELECT id,name,provider,state,config_json,attribution_tag,"  # noqa: S608
+                "provider_session_id,created_at,updated_at "
+                f"FROM workers WHERE {where}",
+                params,
+            ).fetchall()
+
+    def usage_reports_by_worker_ids(
+        self, worker_ids: Collection[str]
+    ) -> dict[str, list[sqlite3.Row]]:
+        with closing(self._connect()) as connection:
+            return self.fetch_usage_reports(connection, worker_ids)
+
+    @staticmethod
+    def _budget(row: sqlite3.Row) -> Budget:
+        raw_provider = row["provider"]
+        return Budget(
+            id=row["id"],
+            selector_kind=SelectorKind(row["selector_kind"]),
+            selector_value=row["selector_value"],
+            provider=Provider(raw_provider) if raw_provider else None,
+            max_usd=float(row["max_usd"]),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
         )
 
     @staticmethod

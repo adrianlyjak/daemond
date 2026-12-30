@@ -363,6 +363,29 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
     stop = subparsers.add_parser("stop")
     stop.add_argument("worker")
 
+    budget_cmd = subparsers.add_parser(
+        "budget",
+        help="manage estimated API-USD spend caps per tag or name prefix",
+    )
+    budget_actions = budget_cmd.add_subparsers(dest="budget_command", required=True)
+    for action_name, action_help, required in (
+        ("set", "set or update a spend cap in USD", True),
+        ("list", "list configured spend caps", False),
+        ("clear", "remove a configured spend cap", True),
+    ):
+        sub = budget_actions.add_parser(action_name, help=action_help)
+        selector = sub.add_mutually_exclusive_group(required=required)
+        selector.add_argument("--tag", help="match workers with this attribution tag")
+        selector.add_argument("--prefix", help="match workers whose name starts with PREFIX")
+        sub.add_argument("--provider", choices=("claude", "codex", "agy"))
+        if action_name == "set":
+            sub.add_argument(
+                "--usd",
+                type=float,
+                required=True,
+                help="maximum estimated API-equivalent USD spend",
+            )
+
     prune = subparsers.add_parser(
         "prune", help="preview or prune old diagnostic payloads and settled arms"
     )
@@ -688,6 +711,19 @@ async def _run(args: argparse.Namespace) -> Any:
         )
     if args.command == "stop":
         return await client.request("stop", {"reference": args.worker})
+    if args.command == "budget":
+        budget_params: JsonObject = {}
+        if args.tag is not None:
+            budget_params["selector_kind"] = "tag"
+            budget_params["selector_value"] = args.tag
+        elif args.prefix is not None:
+            budget_params["selector_kind"] = "prefix"
+            budget_params["selector_value"] = args.prefix
+        if args.provider is not None:
+            budget_params["provider"] = args.provider
+        if args.budget_command == "set":
+            budget_params["max_usd"] = args.usd
+        return await client.request(f"budget_{args.budget_command}", budget_params)
     raise AssertionError(args.command)
 
 
@@ -709,6 +745,9 @@ def _delivery_error(result: Any) -> JsonObject | None:
     return error if isinstance(error, dict) else {}
 
 
+_ERROR_EXIT_CODES: dict[str, int] = {"budget_exceeded": 3}
+
+
 def _fail(code: str, message: str) -> NoReturn:
     print(
         json.dumps(
@@ -718,7 +757,7 @@ def _fail(code: str, message: str) -> NoReturn:
         ),
         file=sys.stderr,
     )
-    raise SystemExit(1)
+    raise SystemExit(_ERROR_EXIT_CODES.get(code, 1))
 
 
 def _option_arity(parser: argparse.ArgumentParser) -> dict[str, int]:

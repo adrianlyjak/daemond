@@ -76,6 +76,7 @@ henchy --state-dir /tmp/henchy-demo spawn --name demo --provider codex --cwd "$P
 | `fork` | Branch an idle or stopped worker's ACP session via `session/fork` into a new worker (optionally with a new `--cwd` or `--model`). |
 | `set-model` | Change an idle or stopped worker's `--model` and `--reasoning-effort` in place over ACP while keeping history. |
 | `arm` | Register a callback command to run when a worker finishes, fails, stops, or hits `--deadline` (default `2h`). Also available inline at the end of `spawn` or `fork` via `--arm <cmd> [args...]`. |
+| `budget` | Set, list, or clear estimated API-USD spend caps per `--tag` or `--prefix` (optionally `--provider`). Refusals exit with status `3` (`budget_exceeded`). |
 | `stop` | Close the provider subprocess (`session/close`) while keeping the worker and provider session ID in SQLite for cold resume. |
 | `usage` | Read-only token and cost rollup over `henchy.sqlite3` (`--prefix`, `--tag`, `--provider`, `--since`, `--until`, `--table`). |
 | `prune` | Preview or apply diagnostic payload retention (`--keep-days`, `--apply`, `--vacuum`). |
@@ -88,6 +89,7 @@ henchy --state-dir /tmp/henchy-demo spawn --name demo --provider codex --cwd "$P
 - **Idle timeout and cold resume:** An inactive provider subprocess stops automatically after 5 minutes (`HENCHY_IDLE_TIMEOUT_SECONDS`, `0` disables). The worker row and provider session ID remain in SQLite, so the next `send` cold-resumes via `session/resume` or `session/load`.
 - **Safe upgrades:** A running daemon writes its version to `daemon.json`. On CLI upgrade, the CLI restarts an idle stale daemon automatically, and refuses to interrupt mid-turn workers unless you run `henchy daemon restart --force`.
 - **Completion hooks (`arm`):** Runs a command once (60s timeout) with `HENCHY_ARM_ID`, `HENCHY_WORKER`, `HENCHY_WORKER_ID`, `HENCHY_OUTCOME`, `HENCHY_QUEUED`, `HENCHY_EVENT_ID`, and optional `HENCHY_ERROR`.
+- **Spend caps (`budget`):** Caps persist in SQLite across daemon restarts, use the same estimated API-USD accounting as `usage` (including bare workers and in-flight Codex rollouts), let already-running turns finish, and refuse new `spawn`, `fork`, or new-turn `send` with exit code `3` (`budget_exceeded`).
 - **Retention:** Once a day, Henchy replaces `provider.raw` and `assistant.delta` payloads older than 30 days (`HENCHY_RETENTION_DAYS`, `0` disables) on stopped workers and deletes expired settled arm rows while preserving final assistant messages, cursors, and usage.
 
 ## Provider options

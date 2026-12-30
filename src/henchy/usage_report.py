@@ -13,8 +13,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .models import JsonObject, Provider, UsageBasis
-from .providers.acp import default_bare_dir
+from .models import JsonObject, Provider, SelectorKind, UsageBasis
+from .store import Store
 
 PRICING_VERSION = "published-api-2026-12-29"
 DEFAULT_CODEX_USD_PER_WEEKLY_POINT = 20.0
@@ -155,6 +155,8 @@ def parse_time_bound(value: str, *, now: datetime) -> datetime:
 
 
 def _codex_sessions_dirs() -> tuple[Path, ...]:
+    from .providers.acp import default_bare_dir
+
     codex_home = os.environ.get("CODEX_HOME")
     primary = (Path(codex_home).expanduser() if codex_home else Path.home() / ".codex") / "sessions"
     bare = default_bare_dir(Provider.CODEX) / "sessions"
@@ -452,11 +454,15 @@ def query_usage(
         params.extend(workers)
         params.extend(workers)
     if prefixes:
-        prefix_sql = " OR ".join("name LIKE ? ESCAPE '\\'" for _ in prefixes)
-        clauses.append(f"({prefix_sql})")
+        prefix_clauses: list[str] = []
         for prefix in prefixes:
-            escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            params.append(f"{escaped}%")
+            if not prefix:
+                continue
+            clause, p_params = Store.prefix_clause(prefix)
+            prefix_clauses.append(clause)
+            params.extend(p_params)
+        if prefix_clauses:
+            clauses.append(f"({' OR '.join(prefix_clauses)})")
     if tag is not None:
         clauses.append("attribution_tag = ?")
         params.append(tag)
@@ -479,26 +485,10 @@ def query_usage(
             params,
         ).fetchall()
 
-        reports_by_worker: dict[str, list[sqlite3.Row]] = {}
         worker_ids = [str(row["id"]) for row in worker_rows]
-        for start in range(0, len(worker_ids), 500):
-            chunk = worker_ids[start : start + 500]
-            placeholders = ",".join("?" for _ in chunk)
-            r_clauses = [f"worker_id IN ({placeholders})"]
-            r_params: list[Any] = list(chunk)
-            if since_iso is not None:
-                r_clauses.append("created_at >= ?")
-                r_params.append(since_iso)
-            if until_iso is not None:
-                r_clauses.append("created_at <= ?")
-                r_params.append(until_iso)
-            report_rows = connection.execute(
-                "SELECT worker_id, basis, report_key, counters_json, created_at "  # noqa: S608
-                f"FROM usage_reports WHERE {' AND '.join(r_clauses)} ORDER BY id",
-                r_params,
-            ).fetchall()
-            for r_row in report_rows:
-                reports_by_worker.setdefault(str(r_row["worker_id"]), []).append(r_row)
+        reports_by_worker = Store.fetch_usage_reports(
+            connection, worker_ids, since_iso=since_iso, until_iso=until_iso
+        )
 
     sessions_dirs: tuple[Path, ...] = (
         (codex_sessions_dir,) if codex_sessions_dir is not None else _codex_sessions_dirs()
@@ -526,13 +516,9 @@ def query_usage(
         if until_dt is not None and created_dt > until_dt and not workers:
             continue
 
-        counters, turns = _combine_usage_rows(reports_by_worker.get(wid, ()))
-        new_in = counters.get("input_tokens", 0)
-        cached_in = counters.get("cached_input_tokens", 0)
-        cache_write = counters.get("cache_write_input_tokens", 0)
-        output = counters.get("output_tokens", 0)
-        reasoning = counters.get("reasoning_output_tokens", 0)
-        total = counters.get("total_tokens", new_in + cached_in + cache_write + output)
+        (new_in, cached_in, cache_write, output), reasoning, total, turns = _extract_usage_counters(
+            reports_by_worker.get(wid, ())
+        )
         usage_source = "usage_reports"
 
         codex_rl: JsonObject | None = None
@@ -804,3 +790,171 @@ def format_usage_table(report: Mapping[str, Any]) -> str:
                 f"{_fmt_tokens(int(group['output_tokens'])):>8} {g_usd:>8} {g_pts:>8}"
             )
     return "\n".join(lines)
+
+
+def _extract_usage_counters(
+    rows: Sequence[sqlite3.Row],
+) -> tuple[tuple[int, int, int, int], int, int, int]:
+    counters, turns = _combine_usage_rows(rows)
+    billable = (
+        counters.get("input_tokens", 0),
+        counters.get("cached_input_tokens", 0),
+        counters.get("cache_write_input_tokens", 0),
+        counters.get("output_tokens", 0),
+    )
+    reasoning = counters.get("reasoning_output_tokens", 0)
+    total = counters.get("total_tokens", sum(billable))
+    return billable, reasoning, total, turns
+
+
+@dataclass(slots=True)
+class _CachedWorkerSpend:
+    updated_at: str
+    config_model: str | None
+    session_id: str | None
+    usage_counters: tuple[int, int, int, int]
+    usage_usd: float
+    usage_total_tokens: int
+    priced: bool
+    rollout_model: str | None = None
+    rollout_path: Path | None = None
+    rollout_stat: tuple[int, int] | None = None
+    rollout_usd: float = 0.0
+    rollout_total_tokens: int = 0
+
+    @property
+    def effective_usd(self) -> float:
+        return (
+            self.rollout_usd
+            if self.rollout_total_tokens > self.usage_total_tokens
+            else self.usage_usd
+        )
+
+
+def _price_counters(model: str | None, counters: tuple[int, int, int, int]) -> tuple[float, bool]:
+    new_in, cached_in, cache_write, output = counters
+    cost = estimate_api_cost_breakdown(
+        model,
+        new_input=new_in,
+        cached_input=cached_in,
+        cache_write=cache_write,
+        output=output,
+    )
+    return (cost[0], True) if cost is not None else (0.0, False)
+
+
+class SpendCache:
+    """Per-worker cached API-USD accounting matching ``query_usage`` semantics."""
+
+    def __init__(self, *, codex_sessions_dir: Path | None = None) -> None:
+        self._codex_sessions_dir = codex_sessions_dir
+        self._entries: dict[str, _CachedWorkerSpend] = {}
+
+    def invalidate(self, worker_id: str) -> None:
+        self._entries.pop(worker_id, None)
+
+    def _sessions_dirs(self) -> tuple[Path, ...]:
+        if self._codex_sessions_dir is not None:
+            return (self._codex_sessions_dir,)
+        return _codex_sessions_dirs()
+
+    def selector_spend_summary(
+        self,
+        store: Store,
+        selector_kind: SelectorKind,
+        selector_value: str,
+        provider: Provider | None = None,
+    ) -> tuple[float, int]:
+        """Return ``(estimated_api_usd, unpriced_workers)`` matching ``query_usage``."""
+        rows = store.selector_workers(selector_kind, selector_value, provider)
+        if not rows:
+            return 0.0, 0
+
+        stale_ids = [
+            str(row["id"])
+            for row in rows
+            if (entry := self._entries.get(str(row["id"]))) is None
+            or entry.updated_at != str(row["updated_at"])
+            or entry.session_id != (row["provider_session_id"] or None)
+        ]
+        reports_by_worker = store.usage_reports_by_worker_ids(stale_ids) if stale_ids else {}
+        sessions_dirs: tuple[Path, ...] | None = None
+        total_usd = 0.0
+        unpriced = 0
+
+        for row in rows:
+            wid = str(row["id"])
+            updated_at = str(row["updated_at"])
+            session_id = (
+                str(row["provider_session_id"])
+                if isinstance(row["provider_session_id"], str) and row["provider_session_id"]
+                else None
+            )
+            entry = self._entries.get(wid)
+            refreshed = (
+                entry is None or entry.updated_at != updated_at or entry.session_id != session_id
+            )
+            if refreshed:
+                cfg = json.loads(row["config_json"] or "{}")
+                cfg_model = cfg.get("model") if isinstance(cfg.get("model"), str) else None
+                usage_counters, _, usage_total, _ = _extract_usage_counters(
+                    reports_by_worker.get(wid, ())
+                )
+                same_session = entry is not None and entry.session_id == session_id
+                same_pricing = same_session and entry.config_model == cfg_model
+                rollout_model = entry.rollout_model if same_session else None
+                usage_usd, usage_priced = _price_counters(
+                    cfg_model or rollout_model, usage_counters
+                )
+                prev_rollout_usd = entry.rollout_usd if same_pricing else 0.0
+                prev_rollout_total = entry.rollout_total_tokens if same_pricing else 0
+                entry = _CachedWorkerSpend(
+                    updated_at=updated_at,
+                    config_model=cfg_model,
+                    session_id=session_id,
+                    usage_counters=usage_counters,
+                    usage_usd=usage_usd,
+                    usage_total_tokens=usage_total,
+                    priced=usage_priced
+                    or (same_pricing and prev_rollout_total > 0 and entry.priced),
+                    rollout_model=rollout_model,
+                    rollout_path=entry.rollout_path if same_session else None,
+                    rollout_stat=entry.rollout_stat if same_pricing else None,
+                    rollout_usd=prev_rollout_usd,
+                    rollout_total_tokens=prev_rollout_total,
+                )
+                self._entries[wid] = entry
+
+            state = str(row["state"])
+            if str(row["provider"]) == "codex" and session_id and (refreshed or state == "running"):
+                if entry.rollout_path is None:
+                    if sessions_dirs is None:
+                        sessions_dirs = self._sessions_dirs()
+                    entry.rollout_path = _find_codex_rollout(
+                        session_id, parse_timestamp(str(row["created_at"])), sessions_dirs
+                    )
+                if entry.rollout_path is not None:
+                    try:
+                        st = entry.rollout_path.stat()
+                        sig = (st.st_mtime_ns, st.st_size)
+                    except OSError:
+                        sig = None
+                    if sig is not None and sig != entry.rollout_stat:
+                        rstats = read_codex_rollout(entry.rollout_path)
+                        if rstats.model is not None:
+                            entry.rollout_model = rstats.model
+                        eff_model = entry.config_model or entry.rollout_model
+                        entry.usage_usd, u_priced = _price_counters(eff_model, entry.usage_counters)
+                        r_usd, r_priced = _price_counters(
+                            eff_model,
+                            (rstats.new_input, rstats.cached_input, 0, rstats.output),
+                        )
+                        entry.rollout_stat = sig
+                        entry.rollout_total_tokens = rstats.total_tokens
+                        entry.rollout_usd = r_usd
+                        entry.priced = u_priced or r_priced
+
+            total_usd += entry.effective_usd
+            if not entry.priced:
+                unpriced += 1
+        return round(total_usd, 6), unpriced

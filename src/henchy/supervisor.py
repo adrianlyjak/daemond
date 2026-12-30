@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import math
 import os
 import signal
 import uuid
@@ -14,6 +15,8 @@ from typing import Any
 
 from .models import (
     Arm,
+    Budget,
+    BudgetExceeded,
     DeliveryAck,
     DeliveryResult,
     DeliveryState,
@@ -22,6 +25,7 @@ from .models import (
     JsonObject,
     MessageMode,
     Provider,
+    SelectorKind,
     Worker,
     WorkerState,
     attribution_record,
@@ -29,10 +33,12 @@ from .models import (
     subprocess_path,
     validated_attribution_tag,
     validated_config,
+    validated_selector,
 )
 from .protocol import MAX_RESULT_BYTES, AdapterFactory, ProviderError, encode_frame
 from .store import Store
 from .usage import usage_observation
+from .usage_report import SpendCache
 
 TERMINAL_EVENT_KINDS = {
     "turn.completed": "completed",
@@ -64,11 +70,15 @@ class Supervisor:
         idle_provider_lease: float = 5.0,
         idle_timeout: float = DEFAULT_IDLE_TIMEOUT_SECONDS,
         state_dir: Path | None = None,
+        codex_sessions_dir: Path | None = None,
     ):
         self.store = store
         self.adapter_factory = adapter_factory
         self.state_dir = state_dir
         self._locks: dict[str, asyncio.Lock] = {}
+        self._budget_lock = asyncio.Lock()
+        self._spend_cache = SpendCache(codex_sessions_dir=codex_sessions_dir)
+        self._budgets_cache: list[Budget] | None = None
         self._deliveries: dict[str, asyncio.Task[Any]] = {}
         self._stopping: dict[str, int] = {}
         self._adapters: dict[str, Any] = {}
@@ -244,19 +254,26 @@ class Supervisor:
                 arm.get("deadline", DEFAULT_ARM_DEADLINE_SECONDS),
                 arm.get("path"),
             )
-        worker = self.store.create_worker(
-            name=name,
-            provider=provider_kind,
-            workspace=str(path),
-            config=checked_config,
-            attribution_tag=validated_attribution_tag(attribution_tag),
-            dispatcher_session_id=dispatcher_session_id,
-            dispatcher_session_kind=dispatcher_session_kind,
-        )
+        checked_tag = validated_attribution_tag(attribution_tag)
+        async with self._budget_lock:
+            self._check_budgets(name=name, attribution_tag=checked_tag, provider=provider_kind)
+            worker = self.store.create_worker(
+                name=name,
+                provider=provider_kind,
+                workspace=str(path),
+                config=checked_config,
+                attribution_tag=checked_tag,
+                dispatcher_session_id=dispatcher_session_id,
+                dispatcher_session_kind=dispatcher_session_kind,
+            )
         result: JsonObject = {"worker": worker.to_dict()}
         delivery_failed = False
         if prompt is not None:
-            message = await self.send(worker.id, prompt, MessageMode.AUTO)
+            try:
+                message = await self.send(worker.id, prompt, MessageMode.AUTO)
+            except BudgetExceeded:
+                self.store.delete_worker(worker.id)
+                raise
             result["message"] = message.to_dict()
             result["worker"] = self.store.get_worker(worker.id).to_dict()
             delivery_failed = message.result is DeliveryResult.FAILED
@@ -352,20 +369,26 @@ class Supervisor:
                 "provider_session_id": source_worker.provider_session_id,
             }
             new_worker_id = str(uuid.uuid4())
-            worker = self.store.create_worker(
-                name=name,
-                provider=source_worker.provider,
-                workspace=str(path),
-                config=checked_config,
-                worker_id=new_worker_id,
-                attribution_tag=checked_tag,
-                dispatcher_session_id=dispatcher_session_id,
-                dispatcher_session_kind=dispatcher_session_kind,
-                provider_identity={"fork_source_session_id": source_worker.provider_session_id},
-                context_tokens=fork_context_tokens,
-                context_window=fork_context_window,
-                forked_from=forked_from,
-            )
+            async with self._budget_lock:
+                self._check_budgets(
+                    name=name,
+                    attribution_tag=checked_tag,
+                    provider=source_worker.provider,
+                )
+                worker = self.store.create_worker(
+                    name=name,
+                    provider=source_worker.provider,
+                    workspace=str(path),
+                    config=checked_config,
+                    worker_id=new_worker_id,
+                    attribution_tag=checked_tag,
+                    dispatcher_session_id=dispatcher_session_id,
+                    dispatcher_session_kind=dispatcher_session_kind,
+                    provider_identity={"fork_source_session_id": source_worker.provider_session_id},
+                    context_tokens=fork_context_tokens,
+                    context_window=fork_context_window,
+                    forked_from=forked_from,
+                )
             new_lock = self._locks.setdefault(worker.id, asyncio.Lock())
             fork_failed = False
             try:
@@ -420,7 +443,20 @@ class Supervisor:
         }
         delivery_failed = False
         if prompt is not None:
-            message = await self.send(worker.id, prompt, MessageMode.AUTO)
+            try:
+                message = await self.send(worker.id, prompt, MessageMode.AUTO)
+            except BudgetExceeded:
+                async with new_lock:
+                    if not self.store.messages(worker.id):
+                        if (adapter := self._adapters.pop(worker.id, None)) is not None:
+                            with contextlib.suppress(Exception):
+                                await adapter.stop()
+                        self._native_adapters.discard(worker.id)
+                        self._cancel_idle_timer(worker.id)
+                        self._providers.pop(worker.id, None)
+                        self.store.delete_worker(worker.id)
+                        self._locks.pop(worker.id, None)
+                raise
             result["message"] = message.to_dict()
             result["worker"] = self.store.get_worker(worker.id).to_dict()
             delivery_failed = message.result is DeliveryResult.FAILED
@@ -535,8 +571,31 @@ class Supervisor:
         self, reference: str, body: str, mode: str | MessageMode = MessageMode.AUTO
     ) -> InboxMessage:
         _require_body(body)
+        parsed_mode = MessageMode(mode)
         worker = self.store.get_worker(reference)
-        message = self.store.accept_message(worker.id, MessageMode(mode), body)
+        async with self._budget_lock:
+            worker = self.store.get_worker(worker.id)
+            adapter = self._adapters.get(worker.id)
+            capabilities = getattr(adapter, "capabilities", None)
+            supports_steer = capabilities is None or bool(getattr(capabilities, "live_steer", True))
+            starts_new_turn = (
+                parsed_mode in (MessageMode.INTERRUPT, MessageMode.NEXT)
+                or (
+                    worker.state is not WorkerState.RUNNING and parsed_mode is not MessageMode.STEER
+                )
+                or (
+                    parsed_mode is MessageMode.AUTO
+                    and worker.state is WorkerState.RUNNING
+                    and not supports_steer
+                )
+            )
+            if starts_new_turn:
+                self._check_budgets(
+                    name=worker.name,
+                    attribution_tag=worker.attribution_tag,
+                    provider=worker.provider,
+                )
+        message = self.store.accept_message(worker.id, parsed_mode, body)
         return await self._deliver_accepted(message.id)
 
     async def _deliver_accepted(self, message_id: str) -> InboxMessage:
@@ -578,6 +637,15 @@ class Supervisor:
                         result=DeliveryResult.QUEUED,
                         provider_ack={"reason": "active turn"},
                     )
+            if worker.state is not WorkerState.RUNNING or message.mode is MessageMode.INTERRUPT:
+                try:
+                    self._check_budgets(
+                        name=worker.name,
+                        attribution_tag=worker.attribution_tag,
+                        provider=worker.provider,
+                    )
+                except BudgetExceeded as error:
+                    return self._fail_budget_and_drain(worker.id, message, error)
             message = self.store.mark_delivering(message.id)
             self._touch_activity(worker.id)
             prior_events = self.store.events(worker.id)
@@ -589,6 +657,12 @@ class Supervisor:
                         interrupt_ack = await adapter.interrupt()
                         if not self._ack_accepted(interrupt_ack):
                             return interrupt_ack, None
+                        # Re-check after interrupt settles, as cancellation may record final usage.
+                        self._check_budgets(
+                            name=worker.name,
+                            attribution_tag=worker.attribution_tag,
+                            provider=worker.provider,
+                        )
                     return (
                         await self._start_adapter(worker, adapter, message),
                         DeliveryResult.INTERRUPTED_REPLACEMENT,
@@ -612,6 +686,9 @@ class Supervisor:
             self._deliveries[worker.id] = delivery_task
             try:
                 ack, result_override = await delivery_task
+            except BudgetExceeded as error:
+                self._persist_adapter_identity(worker.id, adapter)
+                return self._fail_budget_and_drain(worker.id, message, error)
             except ProviderError as error:
                 self._persist_adapter_identity(worker.id, adapter)
                 if (
@@ -697,6 +774,15 @@ class Supervisor:
             error={"code": code, "message": detail},
         )
         self._spawn_background(self._notify_events())
+        return finished
+
+    def _fail_budget_and_drain(
+        self, worker_id: str, message: InboxMessage, error: BudgetExceeded
+    ) -> InboxMessage:
+        finished = self._fail_without_io(message, error.code, str(error))
+        if self.store.get_worker(worker_id).state in (WorkerState.IDLE, WorkerState.INTERRUPTED):
+            for pending in self.store.pending_messages(worker_id):
+                self._fail_without_io(pending, error.code, str(error))
         return finished
 
     def _finish_exception(
@@ -1207,6 +1293,7 @@ class Supervisor:
         self.store.record_usage(
             worker_id, provider, observation, event_id=event.id, message_id=message_id
         )
+        self._spend_cache.invalidate(worker_id)
 
     def _record_context_usage(self, worker_id: str, payload: JsonObject) -> None:
         if payload.get("provider_event") != "acp/usage_update":
@@ -1461,6 +1548,105 @@ class Supervisor:
                 reader.cancel()
             await process.wait()
             await completion
+
+    def _budgets(self) -> list[Budget]:
+        if self._budgets_cache is None:
+            self._budgets_cache = self.store.list_budgets()
+        return self._budgets_cache
+
+    def _check_budgets(self, *, name: str, attribution_tag: str | None, provider: Provider) -> None:
+        for budget in self._budgets():
+            if not budget.matches(name=name, attribution_tag=attribution_tag, provider=provider):
+                continue
+            spent, _ = self._spend_cache.selector_spend_summary(
+                self.store, budget.selector_kind, budget.selector_value, budget.provider
+            )
+            if spent >= budget.max_usd:
+                raise BudgetExceeded(
+                    selector_kind=budget.selector_kind,
+                    selector_value=budget.selector_value,
+                    provider=budget.provider,
+                    spent_usd=spent,
+                    max_usd=budget.max_usd,
+                )
+
+    def _budget_view(self, budget: Budget) -> JsonObject:
+        spent, unpriced = self._spend_cache.selector_spend_summary(
+            self.store, budget.selector_kind, budget.selector_value, budget.provider
+        )
+        return {
+            **budget.to_dict(),
+            "spent_usd": round(spent, 4),
+            "exceeded": spent >= budget.max_usd,
+            "unpriced_workers": unpriced,
+        }
+
+    async def budget_set(
+        self,
+        *,
+        selector_kind: str | SelectorKind,
+        selector_value: str,
+        max_usd: float,
+        provider: str | Provider | None = None,
+    ) -> JsonObject:
+        kind, value = validated_selector(selector_kind, selector_value)
+        provider_kind = Provider(provider) if provider is not None else None
+        if (
+            isinstance(max_usd, bool)
+            or not isinstance(max_usd, (int, float))
+            or not math.isfinite(max_usd)
+            or max_usd < 0
+        ):
+            raise ValueError("max_usd must be a non-negative finite number")
+        async with self._budget_lock:
+            budget = self.store.set_budget(
+                selector_kind=kind,
+                selector_value=value,
+                max_usd=float(max_usd),
+                provider=provider_kind,
+            )
+            self._budgets_cache = None
+            return self._budget_view(budget)
+
+    async def budget_list(
+        self,
+        *,
+        selector_kind: str | SelectorKind | None = None,
+        selector_value: str | None = None,
+        provider: str | Provider | None = None,
+    ) -> JsonObject:
+        kind: SelectorKind | None = None
+        value: str | None = None
+        if selector_kind is not None or selector_value is not None:
+            if selector_kind is None or selector_value is None:
+                raise ValueError("selector_kind and selector_value must both be provided")
+            kind, value = validated_selector(selector_kind, selector_value)
+        provider_kind = Provider(provider) if provider is not None else None
+        budgets = self.store.list_budgets(
+            selector_kind=kind, selector_value=value, provider=provider_kind
+        )
+        return {"budgets": [self._budget_view(budget) for budget in budgets]}
+
+    async def budget_clear(
+        self,
+        *,
+        selector_kind: str | SelectorKind,
+        selector_value: str,
+        provider: str | Provider | None = None,
+    ) -> JsonObject:
+        kind, value = validated_selector(selector_kind, selector_value)
+        provider_kind = Provider(provider) if provider is not None else None
+        async with self._budget_lock:
+            cleared = self.store.clear_budget(
+                selector_kind=kind, selector_value=value, provider=provider_kind
+            )
+            self._budgets_cache = None
+        return {
+            "cleared": cleared,
+            "selector_kind": str(kind),
+            "selector_value": value,
+            "provider": str(provider_kind) if provider_kind is not None else None,
+        }
 
     def _spawn_background(self, coroutine: Any) -> None:
         if self._closing:

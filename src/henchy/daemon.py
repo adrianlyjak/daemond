@@ -193,6 +193,9 @@ class Daemon:
             "arms": self.supervisor.arms,
             "disarm": self.supervisor.disarm,
             "stop": self.supervisor.stop,
+            "budget_set": self.supervisor.budget_set,
+            "budget_list": self.supervisor.budget_list,
+            "budget_clear": self.supervisor.budget_clear,
         }.get(operation)
         if method is None:
             raise ValueError(f"unknown operation: {operation}")
