@@ -6,9 +6,9 @@ import sys
 
 import pytest
 
-from henchy.client import Client, ClientError
-from henchy.daemon import Daemon
-from henchy.protocol import MAX_FRAME_BYTES, decode_frame, encode_frame
+from daemond.client import Client, ClientError
+from daemond.daemon import Daemon
+from daemond.protocol import MAX_FRAME_BYTES, decode_frame, encode_frame
 
 
 def test_json_frame_is_one_stable_newline_delimited_object() -> None:
@@ -65,7 +65,7 @@ async def test_spawn_taken_name_returns_coded_error_through_daemon_client_and_cl
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
-            "henchy",
+            "daemond",
             "--state-dir",
             str(tmp_path),
             "spawn",
@@ -100,8 +100,8 @@ async def test_client_translates_response_frame_overflow(monkeypatch, tmp_path) 
         writer.close()
         await writer.wait_closed()
 
-    monkeypatch.setattr("henchy.client.MAX_FRAME_BYTES", 64)
-    socket_path = tmp_path / "henchy.sock"
+    monkeypatch.setattr("daemond.client.MAX_FRAME_BYTES", 64)
+    socket_path = tmp_path / "daemond.sock"
     server = await asyncio.start_unix_server(send_oversized_response, path=socket_path)
     try:
         with pytest.raises(ClientError) as raised:

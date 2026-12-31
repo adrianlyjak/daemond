@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from henchy.models import (
+from daemond.models import (
     DeliveryResult,
     DeliveryState,
     MessageMode,
@@ -12,13 +12,13 @@ from henchy.models import (
     Provider,
     WorkerState,
 )
-from henchy.protocol import MAX_EVENT_BYTES
-from henchy.store import Store
+from daemond.protocol import MAX_EVENT_BYTES
+from daemond.store import Store
 
 
 @pytest.mark.parametrize("dispatcher", [None, ("session-123", "claude_session_id")])
 def test_taken_name_identifies_holder_without_writing_worker_or_event(tmp_path, dispatcher) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     session_id, session_kind = dispatcher or (None, None)
     first = store.create_worker(
         name="reviewer",
@@ -54,7 +54,7 @@ def test_taken_name_identifies_holder_without_writing_worker_or_event(tmp_path, 
 
 
 def test_store_reopens_with_worker_mailbox_and_provider_identity(tmp_path) -> None:
-    database = tmp_path / "state" / "henchy.sqlite3"
+    database = tmp_path / "state" / "daemond.sqlite3"
     store = Store(database)
     worker = store.create_worker(
         name="researcher",
@@ -98,7 +98,7 @@ def test_store_reopens_with_worker_mailbox_and_provider_identity(tmp_path) -> No
 
 
 def test_restart_marks_only_unacknowledged_delivery_ambiguous(tmp_path) -> None:
-    database = tmp_path / "henchy.sqlite3"
+    database = tmp_path / "daemond.sqlite3"
     store = Store(database)
     worker = store.create_worker(name="worker", provider=Provider.CLAUDE, workspace=str(tmp_path))
     accepted = store.accept_message(worker.id, MessageMode.NEXT, "not started")
@@ -120,7 +120,7 @@ def test_restart_marks_only_unacknowledged_delivery_ambiguous(tmp_path) -> None:
 
 
 def test_event_cursor_is_append_only_and_worker_scoped(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     first_worker = store.create_worker(
         name="first", provider=Provider.CODEX, workspace=str(tmp_path)
     )
@@ -141,7 +141,7 @@ def test_event_cursor_is_append_only_and_worker_scoped(tmp_path) -> None:
 
 
 def test_small_event_payload_is_stored_unchanged(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="small", provider=Provider.CODEX, workspace=str(tmp_path))
     payload = {"method": "turn/completed", "nested": {"text": "done"}}
 
@@ -151,7 +151,7 @@ def test_small_event_payload_is_stored_unchanged(tmp_path) -> None:
 
 
 def test_oversized_event_truncates_long_strings_and_keeps_scalars(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="large", provider=Provider.CODEX, workspace=str(tmp_path))
     payload = {
         "active_turn_id": "turn-1",
@@ -165,14 +165,14 @@ def test_oversized_event_truncates_long_strings_and_keeps_scalars(tmp_path) -> N
     assert len(encoded) <= MAX_EVENT_BYTES
     assert event.payload["active_turn_id"] == "turn-1"
     assert event.payload["status"] == "completed"
-    assert "henchy truncated" in event.payload["output"]
-    assert event.payload["henchy_truncated"] == {
+    assert "daemond truncated" in event.payload["output"]
+    assert event.payload["daemond_truncated"] == {
         "original_bytes": len(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
     }
 
 
 def test_oversized_event_with_many_medium_values_keeps_only_top_level_scalars(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="wide", provider=Provider.CODEX, workspace=str(tmp_path))
     payload = {
         "method": "turn/completed",
@@ -187,11 +187,11 @@ def test_oversized_event_with_many_medium_values_keeps_only_top_level_scalars(tm
     assert event.payload["method"] == "turn/completed"
     assert event.payload["status"] == "completed"
     assert "chunks" not in event.payload
-    assert event.payload["henchy_truncated"]["original_bytes"] > MAX_EVENT_BYTES
+    assert event.payload["daemond_truncated"]["original_bytes"] > MAX_EVENT_BYTES
 
 
 def test_events_by_kind_filters_without_page_limit(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="verbose", provider=Provider.CODEX, workspace=str(tmp_path))
     boundary = store.latest_event(worker.id)
     assert boundary is not None
@@ -306,7 +306,7 @@ def test_delete_worker_removes_row_events_and_inbox_for_retry(tmp_path) -> None:
 
 
 def test_store_persists_system_prompt_and_summarizes_status_and_dict(tmp_path) -> None:
-    db = tmp_path / "henchy.sqlite3"
+    db = tmp_path / "daemond.sqlite3"
     prompt = "You are a strict reviewer.\nDo not edit files."
     store = Store(db)
     worker = store.create_worker(

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>henchy(1)</title>
+  <title>daemond(1)</title>
   <meta name="description" content="One CLI for your coding agent to run Claude, Codex, and Antigravity as persistent background subagents.">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
@@ -11,36 +11,36 @@
 <body>
   <main class="page">
     <header class="top">
-      <span class="man">HENCHY(1)</span>
+      <span class="man">DAEMOND(1)</span>
       <nav>
-        <a href="https://github.com/adrianlyjak/henchy">github</a>
-        <a href="https://pypi.org/project/henchy/">pypi</a>
-        <a href="https://github.com/adrianlyjak/henchy/releases">releases</a>
+        <a href="https://github.com/adrianlyjak/daemond">github</a>
+        <a href="https://pypi.org/project/daemond/">pypi</a>
+        <a href="https://github.com/adrianlyjak/daemond/releases">releases</a>
       </nav>
     </header>
 
-    <h1 class="brand"><img src="favicon.svg" alt="" width="28" height="28" class="mark">henchy</h1>
+    <h1 class="brand"><img src="favicon.svg" alt="" width="28" height="28" class="mark">daemond</h1>
     <p class="intro">
       Your coding agent can shell out to <code>claude -p</code> or <code>codex exec</code>, but once a run starts it cannot check in on it, steer it, or pick the conversation back up. Each CLI also has its own flags and session format.
     </p>
     <p class="intro">
-      <code>henchy</code> gives your main coding agent one CLI for running Claude, Codex, and Antigravity as persistent background subagents. Point your agent at <code>henchy</code> so it can spawn a named worker, follow output, send follow-ups, fork a session, or resume it later without losing the thread.
+      <code>daemond</code> gives your main coding agent one CLI for running Claude, Codex, and Antigravity as persistent background subagents. Point your agent at <code>daemond</code> so it can spawn a named worker, follow output, send follow-ups, fork a session, or resume it later without losing the thread.
     </p>
 
     <h2>Install</h2>
-    <pre><code><span class="p">$</span> uv tool install henchy</code></pre>
+    <pre><code><span class="p">$</span> uv tool install daemond</code></pre>
     <p class="note">
-      Uses your existing Claude, Codex, and Antigravity CLI logins. See the <a href="https://github.com/adrianlyjak/henchy#provider-setup">README</a> for ACP adapter setup.
+      Uses your existing Claude, Codex, and Antigravity CLI logins. See the <a href="https://github.com/adrianlyjak/daemond#provider-setup">README</a> for ACP adapter setup.
     </p>
 
     <h2>Usage</h2>
-    <pre><code><span class="p">$</span> henchy spawn --name scout --provider codex "Audit the auth flow."
-<span class="p">$</span> henchy recv scout --follow --timeout 2m
-<span class="p">$</span> henchy send scout "Check token refresh too."
-<span class="p">$</span> henchy fork scout --name alt --cwd ../wt "Try the smaller patch."
-<span class="p">$</span> henchy set-model alt --model gpt-6-luna --reasoning-effort low
-<span class="p">$</span> henchy wait scout alt --timeout 5m
-<span class="p">$</span> henchy stop scout</code></pre>
+    <pre><code><span class="p">$</span> daemond spawn --name scout --provider codex "Audit the auth flow."
+<span class="p">$</span> daemond recv scout --follow --timeout 2m
+<span class="p">$</span> daemond send scout "Check token refresh too."
+<span class="p">$</span> daemond fork scout --name alt --cwd ../wt "Try the smaller patch."
+<span class="p">$</span> daemond set-model alt --model gpt-6-luna --reasoning-effort low
+<span class="p">$</span> daemond wait scout alt --timeout 5m
+<span class="p">$</span> daemond stop scout</code></pre>
     <p class="note">
       Every command prints JSON for the parent agent to read. Add <code>--arm &lt;cmd&gt;</code> to run a callback when a worker finishes or times out, or <code>--bare</code> to run without host MCPs and skills.
     </p>
@@ -59,7 +59,7 @@
 
     <footer class="foot">
       <span>MIT</span>
-      <a href="https://github.com/adrianlyjak/henchy">Full docs on GitHub</a>
+      <a href="https://github.com/adrianlyjak/daemond">Full docs on GitHub</a>
     </footer>
   </main>
 </body>

@@ -7,21 +7,21 @@ import threading
 
 import pytest
 
-from henchy.cli import _run, build_parser
-from henchy.maintenance import prune, retention_days_from_env
-from henchy.models import (
+from daemond.cli import _run, build_parser
+from daemond.maintenance import prune, retention_days_from_env
+from daemond.models import (
     MessageMode,
     Provider,
     UsageBasis,
     UsageScope,
     WorkerState,
 )
-from henchy.store import Store
-from henchy.usage import UsageObservation
+from daemond.store import Store
+from daemond.usage import UsageObservation
 
 
 def fixture_store(tmp_path, *, state=WorkerState.STOPPED, provider=Provider.CODEX):
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="old", provider=provider, workspace=str(tmp_path))
     raw = store.append_event(worker.id, "provider.raw", {"body": "x" * 10000})
     delta = store.append_event(worker.id, "assistant.delta", {"body": "y" * 10000})
@@ -130,12 +130,12 @@ async def test_cli_vacuum_refuses_live_daemon_before_pruning(tmp_path):
 
 
 def test_retention_configuration(monkeypatch):
-    monkeypatch.delenv("HENCHY_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("DAEMOND_RETENTION_DAYS", raising=False)
     assert retention_days_from_env() == 30
-    monkeypatch.setenv("HENCHY_RETENTION_DAYS", "0")
+    monkeypatch.setenv("DAEMOND_RETENTION_DAYS", "0")
     assert retention_days_from_env() == 0
     for value in ("-1", "nan", "36501"):
-        monkeypatch.setenv("HENCHY_RETENTION_DAYS", value)
+        monkeypatch.setenv("DAEMOND_RETENTION_DAYS", value)
         assert retention_days_from_env() == 30
 
 
@@ -258,7 +258,7 @@ async def test_prune_removes_expired_settled_arms_and_preserves_live_and_recent(
 
 
 def test_prune_settled_arms_batches_are_bounded(tmp_path):
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="w", provider=Provider.CODEX, workspace=str(tmp_path))
     ids = []
     for _ in range(3):
@@ -288,7 +288,7 @@ def test_prune_settled_arms_batches_are_bounded(tmp_path):
 
 
 async def test_shutdown_waits_for_inflight_arm_prune_transaction(tmp_path, monkeypatch):
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="w", provider=Provider.CODEX, workspace=str(tmp_path))
     arm = store.create_arm(worker.id, ["/bin/true"], str(tmp_path), "2999-01-01T00:00:00.000Z")
     store.cancel_arm(arm.id)

@@ -321,7 +321,7 @@ class AcpClient:
                     preview = stripped[:_STDERR_LINE_LIMIT].decode("utf-8", errors="replace")
                     await self._events.put(
                         {
-                            "method": "henchy/acpStdoutDiagnostic",
+                            "method": "daemond/acpStdoutDiagnostic",
                             "params": {"text": f"non-JSON stdout ({error}): {preview}"},
                         }
                     )
@@ -330,7 +330,7 @@ class AcpClient:
                     preview = stripped[:_STDERR_LINE_LIMIT].decode("utf-8", errors="replace")
                     await self._events.put(
                         {
-                            "method": "henchy/acpStdoutDiagnostic",
+                            "method": "daemond/acpStdoutDiagnostic",
                             "params": {"text": f"non-object JSON stdout: {preview}"},
                         }
                     )
@@ -425,7 +425,7 @@ class AcpClient:
                 text += "...[truncated]"
             await self._events.put(
                 {
-                    "method": "henchy/acpStderr",
+                    "method": "daemond/acpStderr",
                     "params": {"text": text},
                 }
             )

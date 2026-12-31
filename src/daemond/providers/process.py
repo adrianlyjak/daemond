@@ -32,7 +32,7 @@ def is_owned_process(pid: int, worker_id: str, expected_start: str) -> bool:
         environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
     except (OSError, StopIteration, ValueError):
         return False
-    marker = f"HENCHY_WORKER_ID={worker_id}".encode()
+    marker = f"DAEMOND_WORKER_ID={worker_id}".encode()
     return (
         real_uid == os.getuid() and process_start(pid) == expected_start and marker in environment
     )

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from henchy.models import (
+from daemond.models import (
     DeliveryAck,
     DeliveryResult,
     MessageMode,
@@ -16,8 +16,8 @@ from henchy.models import (
     dispatcher_from_environment,
     provider_environment,
 )
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 
 @dataclass
@@ -169,7 +169,7 @@ def test_a_provider_never_inherits_the_dispatcher_that_started_the_daemon() -> N
     The daemon is started on demand by whichever CLI first finds the socket
     dead, so it keeps that shell's session variables for its whole life and
     passes them to every provider it launches. A Codex worker running
-    ``henchy spawn`` would otherwise read the stale Claude id sitting in its
+    ``daemond spawn`` would otherwise read the stale Claude id sitting in its
     environment and report it as the dispatcher, in preference to its own
     thread.
     """

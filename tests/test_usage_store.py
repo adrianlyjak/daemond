@@ -4,9 +4,9 @@ import sqlite3
 
 import pytest
 
-from henchy.models import Provider, UsageBasis, UsageScope
-from henchy.store import Store
-from henchy.usage import UsageObservation
+from daemond.models import Provider, UsageBasis, UsageScope
+from daemond.store import Store
+from daemond.usage import UsageObservation
 
 
 def incremental(key: str, **counters: int) -> UsageObservation:
@@ -30,7 +30,7 @@ def cumulative(key: str, **counters: int) -> UsageObservation:
 
 
 def test_attribution_tag_survives_reopen_and_cannot_be_reassigned(tmp_path) -> None:
-    database = tmp_path / "henchy.sqlite3"
+    database = tmp_path / "daemond.sqlite3"
     store = Store(database)
     worker = store.create_worker(
         name="researcher",
@@ -52,7 +52,7 @@ def test_attribution_tag_survives_reopen_and_cannot_be_reassigned(tmp_path) -> N
 
 
 def test_database_without_the_tag_column_opens_with_an_unknown_tag(tmp_path) -> None:
-    database = tmp_path / "henchy.sqlite3"
+    database = tmp_path / "daemond.sqlite3"
     connection = sqlite3.connect(database)
     connection.executescript(
         """
@@ -98,7 +98,7 @@ def test_database_without_the_tag_column_opens_with_an_unknown_tag(tmp_path) -> 
 
 
 def test_a_dispatcher_cannot_be_reassigned_after_the_worker_exists(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(
         name="delegated",
         provider=Provider.CODEX,
@@ -112,7 +112,7 @@ def test_a_dispatcher_cannot_be_reassigned_after_the_worker_exists(tmp_path) -> 
 
 
 def test_incremental_reports_add_up_once_each(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="w", provider=Provider.CLAUDE, workspace=str(tmp_path))
 
     store.record_usage(worker.id, Provider.CLAUDE, incremental("msg_01", input_tokens=10))
@@ -127,7 +127,7 @@ def test_incremental_reports_add_up_once_each(tmp_path) -> None:
 
 
 def test_cumulative_reports_count_only_their_latest_value_per_key(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="w", provider=Provider.CODEX, workspace=str(tmp_path))
 
     store.record_usage(worker.id, Provider.CODEX, cumulative("thread:a", total_tokens=100))
@@ -142,7 +142,7 @@ def test_cumulative_reports_count_only_their_latest_value_per_key(tmp_path) -> N
 
 
 def test_turns_without_any_report_are_counted_rather_than_guessed(tmp_path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="w", provider=Provider.CODEX, workspace=str(tmp_path))
 
     reported = store.append_event(worker.id, "provider.raw", {})

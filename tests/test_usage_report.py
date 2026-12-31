@@ -5,15 +5,15 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from henchy.cli import main as cli_main
-from henchy.models import Provider, UsageBasis, UsageScope, WorkerState
-from henchy.store import Store
-from henchy.usage import UsageObservation
-from henchy.usage_report import format_usage_table, query_usage
+from daemond.cli import main as cli_main
+from daemond.models import Provider, UsageBasis, UsageScope, WorkerState
+from daemond.store import Store
+from daemond.usage import UsageObservation
+from daemond.usage_report import format_usage_table, query_usage
 
 
 def _seed_store(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    db = tmp_path / "henchy.sqlite3"
+    db = tmp_path / "daemond.sqlite3"
     store = Store(db)
     w_codex = store.create_worker(
         name="crew-wave-b1",

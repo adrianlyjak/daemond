@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from henchy.providers.acp_client import AcpClient, AcpProtocolError, AcpResponseError
+from daemond.providers.acp_client import AcpClient, AcpProtocolError, AcpResponseError
 
 
 def _write_server(path: Path, body: str) -> Path:
@@ -130,7 +130,7 @@ for raw in sys.stdin:
     async def collect() -> None:
         with contextlib.suppress(AcpProtocolError):
             async for event in client.iter_events():
-                if event.get("method") == "henchy/acpStderr":
+                if event.get("method") == "daemond/acpStderr":
                     stderr_events.append(str(event["params"]["text"]))  # noqa: PERF401
 
     collector = asyncio.create_task(collect())
@@ -214,7 +214,7 @@ for raw in sys.stdin:
         assert await client.request("ping", {}, timeout=5.0) == {"ok": True}
         await client.sync_events()
         methods = [e.get("method") for e in events]
-        assert methods.count("henchy/acpStdoutDiagnostic") == 2
+        assert methods.count("daemond/acpStdoutDiagnostic") == 2
         assert "session/update" in methods
         assert client.running
     finally:
@@ -276,7 +276,7 @@ sys.stdout.flush()
 async def test_acp_client_rejects_oversized_stdout_frame(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import henchy.providers.acp_client as client_module
+    import daemond.providers.acp_client as client_module
 
     monkeypatch.setattr(client_module, "_MAX_STDOUT_FRAME_BYTES", 256)
     server = _write_server(

@@ -1,4 +1,4 @@
-"""Read-only usage rollup and Codex weekly-quota estimation over henchy.sqlite3."""
+"""Read-only usage rollup and Codex weekly-quota estimation over daemond.sqlite3."""
 
 from __future__ import annotations
 
@@ -432,11 +432,11 @@ def query_usage(
     codex_sessions_dir: Path | None = None,
     now: datetime | None = None,
 ) -> JsonObject:
-    """Aggregate per-worker and grouped usage directly from ``henchy.sqlite3`` (read-only)."""
+    """Aggregate per-worker and grouped usage directly from ``daemond.sqlite3`` (read-only)."""
     if codex_usd_per_point <= 0:
         raise ValueError("--codex-usd-per-point must be positive")
     if not database.is_file():
-        raise FileNotFoundError(f"Henchy database not found: {database}")
+        raise FileNotFoundError(f"Daemond database not found: {database}")
 
     current = now.astimezone(UTC) if now is not None else datetime.now(UTC)
     since_dt = parse_time_bound(since, now=current) if since is not None else None
@@ -708,7 +708,7 @@ def query_usage(
         "workers": per_worker,
         "notes": [
             "Child shell processes (such as ephemeral `codex exec --ephemeral` calls) are not "
-            "attributed to Henchy worker counters and must be summed from tool logs separately.",
+            "attributed to Daemond worker counters and must be summed from tool logs separately.",
         ],
     }
 

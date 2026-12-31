@@ -11,16 +11,16 @@ from typing import Any
 import pytest
 from _helpers import StubAdapter, StubFactory, run_cli_capture, start_test_daemon
 
-from henchy.client import Client, ClientError
-from henchy.daemon import daemon_info_path
-from henchy.models import (
+from daemond.client import Client, ClientError
+from daemond.daemon import daemon_info_path
+from daemond.models import (
     LimitExceeded,
     MessageMode,
     Provider,
     WorkerState,
 )
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 
 def _make_arm_script(path: Path, log_file: Path) -> Path:
@@ -29,9 +29,9 @@ def _make_arm_script(path: Path, log_file: Path) -> Path:
         "import json, os\n"
         f"with open({str(log_file)!r}, 'a', encoding='utf-8') as f:\n"
         "    f.write(json.dumps({\n"
-        "        'worker': os.environ.get('HENCHY_WORKER'),\n"
-        "        'outcome': os.environ.get('HENCHY_OUTCOME'),\n"
-        "        'tag': os.environ.get('HENCHY_TAG'),\n"
+        "        'worker': os.environ.get('DAEMOND_WORKER'),\n"
+        "        'outcome': os.environ.get('DAEMOND_OUTCOME'),\n"
+        "        'tag': os.environ.get('DAEMOND_TAG'),\n"
         "    }) + '\\n')\n",
         encoding="utf-8",
     )
@@ -50,7 +50,7 @@ async def _wait_for(predicate: Any, *, timeout: float = 3.0) -> None:
 
 @pytest.mark.asyncio
 async def test_status_filters_by_tag_and_case_sensitive_prefix(tmp_path: Path) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     sup = Supervisor(store, adapter_factory=StubFactory())
     try:
         for name, tag, stopped in (
@@ -87,7 +87,7 @@ async def test_status_filters_by_tag_and_case_sensitive_prefix(tmp_path: Path) -
 async def test_max_active_stop_on_finish_arm_tag_queued_reject_and_restart(
     tmp_path: Path,
 ) -> None:
-    db_path = tmp_path / "henchy.sqlite3"
+    db_path = tmp_path / "daemond.sqlite3"
     store = Store(db_path)
     factory = StubFactory()
     sup = Supervisor(store, adapter_factory=factory)
@@ -175,7 +175,7 @@ async def test_max_active_stop_on_finish_arm_tag_queued_reject_and_restart(
 async def test_spawn_wait_outcome_usage_send_timeout_and_acp_cancel_usage(
     tmp_path: Path,
 ) -> None:
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     fast_factory = StubFactory(auto_reply="FINAL ANSWER", auto_tokens=(100_000, 10_000))
     sup = Supervisor(store, adapter_factory=fast_factory)
     try:
@@ -233,7 +233,7 @@ async def test_spawn_wait_outcome_usage_send_timeout_and_acp_cancel_usage(
 async def test_cli_exit_code_4_status_filters_and_version_skew(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from henchy import client as client_module
+    from daemond import client as client_module
 
     daemon, serve_task, _store = await start_test_daemon(tmp_path, StubFactory())
     try:

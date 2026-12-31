@@ -3,14 +3,14 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "henchy"
-version = "0.13.0"
+name = "daemond"
+version = "0.14.0"
 description = "Persistent, provider-agnostic local subagents over ACP"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-authors = [{name = "Henchy contributors"}]
+authors = [{name = "Daemond contributors"}]
 keywords = ["acp", "agents", "cli", "claude", "codex", "supervisor"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -28,19 +28,19 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://adrianlyjak.github.io/henchy/"
-Documentation = "https://adrianlyjak.github.io/henchy/"
-Repository = "https://github.com/adrianlyjak/henchy"
-Issues = "https://github.com/adrianlyjak/henchy/issues"
+Homepage = "https://adrianlyjak.github.io/daemond/"
+Documentation = "https://adrianlyjak.github.io/daemond/"
+Repository = "https://github.com/adrianlyjak/daemond"
+Issues = "https://github.com/adrianlyjak/daemond/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "ty>=1.5"]
 
 [project.scripts]
-henchy = "henchy.cli:main"
+daemond = "daemond.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/henchy"]
+packages = ["src/daemond"]
 
 [tool.ruff]
 target-version = "py313"

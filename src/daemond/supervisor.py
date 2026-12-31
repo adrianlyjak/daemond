@@ -1043,7 +1043,7 @@ class Supervisor:
 
         The provider session identity travels with the tag so a collector
         reading the provider's own logs can attribute a native session without
-        Henchy having to observe it twice.
+        Daemond having to observe it twice.
         """
 
         worker = self.store.get_worker(reference)
@@ -1628,22 +1628,22 @@ class Supervisor:
             env["PATH"] = subprocess_path(env.get("PATH"), arm.path)
             env.update(
                 {
-                    "HENCHY_ARM_ID": arm.id,
-                    "HENCHY_WORKER": str(details.get("worker", "")),
-                    "HENCHY_WORKER_ID": arm.worker_id,
-                    "HENCHY_OUTCOME": arm.outcome or "",
-                    "HENCHY_QUEUED": str(details.get("queued", 0)),
-                    "HENCHY_EVENT_ID": str(details.get("event_id", 0)),
+                    "DAEMOND_ARM_ID": arm.id,
+                    "DAEMOND_WORKER": str(details.get("worker", "")),
+                    "DAEMOND_WORKER_ID": arm.worker_id,
+                    "DAEMOND_OUTCOME": arm.outcome or "",
+                    "DAEMOND_QUEUED": str(details.get("queued", 0)),
+                    "DAEMOND_EVENT_ID": str(details.get("event_id", 0)),
                 }
             )
             if details.get("error"):
-                env["HENCHY_ERROR"] = str(details["error"])
+                env["DAEMOND_ERROR"] = str(details["error"])
             else:
-                env.pop("HENCHY_ERROR", None)
+                env.pop("DAEMOND_ERROR", None)
             if details.get("tag"):
-                env["HENCHY_TAG"] = str(details["tag"])
+                env["DAEMOND_TAG"] = str(details["tag"])
             else:
-                env.pop("HENCHY_TAG", None)
+                env.pop("DAEMOND_TAG", None)
             exit_code: int | None = None
             error: JsonObject | None = None
             output = ""

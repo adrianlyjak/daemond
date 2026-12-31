@@ -6,11 +6,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from henchy import cli as cli_module
-from henchy.daemon import Daemon, daemon_info_path
-from henchy.models import DeliveryAck, DeliveryResult, ReconcileResult, Worker, WorkerState
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond import cli as cli_module
+from daemond.daemon import Daemon, daemon_info_path
+from daemond.models import DeliveryAck, DeliveryResult, ReconcileResult, Worker, WorkerState
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 
 @dataclass
@@ -142,7 +142,7 @@ class StubFactory:
 async def start_test_daemon(
     state_dir: Path, factory: StubFactory
 ) -> tuple[Daemon, asyncio.Task[None], Store]:
-    store = Store(state_dir / "henchy.sqlite3")
+    store = Store(state_dir / "daemond.sqlite3")
     daemon = Daemon(state_dir, supervisor=Supervisor(store, adapter_factory=factory))
     task = asyncio.create_task(daemon.serve())
     for _ in range(200):

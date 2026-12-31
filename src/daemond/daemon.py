@@ -14,7 +14,7 @@ from typing import Any
 
 from . import __version__
 from .maintenance import maintain, retention_days_from_env
-from .models import HenchyError, JsonObject
+from .models import DaemondError, JsonObject
 from .protocol import MAX_FRAME_BYTES, decode_frame, encode_frame
 from .store import Store
 from .supervisor import DEFAULT_IDLE_TIMEOUT_SECONDS, Supervisor
@@ -39,9 +39,9 @@ def daemon_info_path(state_dir: Path) -> Path:
 
 
 def idle_timeout_from_env() -> float:
-    """HENCHY_IDLE_TIMEOUT_SECONDS: seconds of inactivity before a worker's
+    """DAEMOND_IDLE_TIMEOUT_SECONDS: seconds of inactivity before a worker's
     provider process is stopped. Default 300 (5 minutes); 0 disables it."""
-    raw = os.environ.get("HENCHY_IDLE_TIMEOUT_SECONDS")
+    raw = os.environ.get("DAEMOND_IDLE_TIMEOUT_SECONDS")
     if raw is None:
         return DEFAULT_IDLE_TIMEOUT_SECONDS
     try:
@@ -50,7 +50,7 @@ def idle_timeout_from_env() -> float:
         value = float("nan")
     if not math.isfinite(value) or value < 0:
         print(
-            f"henchy: ignoring invalid HENCHY_IDLE_TIMEOUT_SECONDS={raw!r}, "
+            f"daemond: ignoring invalid DAEMOND_IDLE_TIMEOUT_SECONDS={raw!r}, "
             f"using default {DEFAULT_IDLE_TIMEOUT_SECONDS:g}",
             file=sys.stderr,
         )
@@ -61,11 +61,11 @@ def idle_timeout_from_env() -> float:
 class Daemon:
     def __init__(self, state_dir: Path, supervisor: Supervisor | None = None):
         self.state_dir = state_dir
-        self.socket_path = state_dir / "henchy.sock"
+        self.socket_path = state_dir / "daemond.sock"
         self.lock_path = state_dir / "daemon.lock"
         self.info_path = daemon_info_path(state_dir)
         self.supervisor = supervisor or Supervisor(
-            Store(state_dir / "henchy.sqlite3"),
+            Store(state_dir / "daemond.sqlite3"),
             idle_timeout=idle_timeout_from_env(),
             state_dir=state_dir,
         )
@@ -81,7 +81,7 @@ class Daemon:
             fcntl.flock(self._lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             self._lock_file.close()
-            raise AlreadyRunning("an henchy daemon already owns this state directory") from error
+            raise AlreadyRunning("an daemond daemon already owns this state directory") from error
         self._lock_file.seek(0)
         self._lock_file.truncate()
         self._lock_file.write(str(os.getpid()))
@@ -152,7 +152,7 @@ class Daemon:
                 "id": request_id,
                 "ok": False,
                 "error": {
-                    "code": error.code if isinstance(error, HenchyError) else type(error).__name__,
+                    "code": error.code if isinstance(error, DaemondError) else type(error).__name__,
                     "message": str(error),
                 },
             }
@@ -221,7 +221,7 @@ class Daemon:
         if unknown:
             raise ValueError(
                 f"daemon {__version__} does not accept {', '.join(unknown)} for {operation}; "
-                f"it is older than the client that sent it. Run 'henchy daemon restart'."
+                f"it is older than the client that sent it. Run 'daemond daemon restart'."
             )
         return params
 

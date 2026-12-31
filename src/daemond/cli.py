@@ -104,7 +104,7 @@ def _resolve_arm_payload(arm_argv: list[str], *, deadline: float) -> JsonObject:
 
 
 def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
-    parser = argparse.ArgumentParser(prog="henchy")
+    parser = argparse.ArgumentParser(prog="daemond")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--state-dir", type=Path, default=default_state_dir())
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -117,7 +117,7 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
         ),
         epilog=(
             "To arm the worker in one step, place --arm <cmd> [args...] last:\n"
-            '  henchy spawn --name researcher --provider codex --cwd "$PWD" '
+            '  daemond spawn --name researcher --provider codex --cwd "$PWD" '
             '"Check risk." --arm ./wake-me.sh'
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -197,7 +197,7 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
         action="store_true",
         help=(
             "automatically stop the worker once its turn finishes with nothing queued, "
-            "freeing its slot before firing --arm with HENCHY_OUTCOME=completed"
+            "freeing its slot before firing --arm with DAEMOND_OUTCOME=completed"
         ),
     )
     spawn.add_argument(
@@ -238,7 +238,7 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
         usage=("%(prog)s [-h] source --name NAME [options] [prompt] [--arm <cmd> [args...]]"),
         epilog=(
             "To arm the forked worker in one step, place --arm <cmd> [args...] last:\n"
-            '  henchy fork researcher --name branch-1 "Try the alt plan." --arm ./wake-me.sh'
+            '  daemond fork researcher --name branch-1 "Try the alt plan." --arm ./wake-me.sh'
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         help="fork an existing worker into a new worker using ACP session/fork",
@@ -355,7 +355,7 @@ def _build_parsers() -> tuple[argparse.ArgumentParser, dict[str, argparse.Argume
         ),
         epilog=(
             "Pass the command to execute after '--', for example:\n"
-            "  henchy arm researcher --deadline 2h -- ./wake-me.sh"
+            "  daemond arm researcher --deadline 2h -- ./wake-me.sh"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         help="run a command when a worker finishes, stops, or hits a deadline",
@@ -494,7 +494,7 @@ async def _run(args: argparse.Namespace) -> Any:
         from .usage_report import query_usage
 
         return query_usage(
-            args.state_dir / "henchy.sqlite3",
+            args.state_dir / "daemond.sqlite3",
             workers=args.workers,
             prefixes=args.prefix,
             tag=args.tag,
@@ -508,9 +508,9 @@ async def _run(args: argparse.Namespace) -> Any:
         from .maintenance import prune
         from .store import Store
 
-        database = args.state_dir / "henchy.sqlite3"
+        database = args.state_dir / "daemond.sqlite3"
         if not database.is_file():
-            raise FileNotFoundError(f"Henchy database not found: {database}")
+            raise FileNotFoundError(f"Daemond database not found: {database}")
         if args.vacuum:
             if not args.apply:
                 raise ValueError("--vacuum requires --apply")
@@ -560,7 +560,7 @@ async def _run(args: argparse.Namespace) -> Any:
         if arm_requested:
             if not arm_argv:
                 raise ValueError(
-                    "usage: henchy spawn ... [--arm-deadline 2h] [prompt] --arm <cmd> [args...]"
+                    "usage: daemond spawn ... [--arm-deadline 2h] [prompt] --arm <cmd> [args...]"
                 )
             arm_deadline = (
                 DEFAULT_ARM_DEADLINE_SECONDS if args.arm_deadline is None else args.arm_deadline
@@ -653,7 +653,7 @@ async def _run(args: argparse.Namespace) -> Any:
         if arm_requested:
             if not arm_argv:
                 raise ValueError(
-                    "usage: henchy fork <source> --name NAME ... "
+                    "usage: daemond fork <source> --name NAME ... "
                     "[--arm-deadline 2h] [prompt] --arm <cmd> [args...]"
                 )
             arm_deadline = (
@@ -756,7 +756,7 @@ async def _run(args: argparse.Namespace) -> Any:
                 raise ValueError("arm --cancel takes only a worker name")
             return await client.request("disarm", {"reference": args.cancel})
         if not args.worker or not arm_argv:
-            raise ValueError("usage: henchy arm <worker> [--deadline 2h] -- <cmd> [args...]")
+            raise ValueError("usage: daemond arm <worker> [--deadline 2h] -- <cmd> [args...]")
         return await client.request(
             "arm",
             {"reference": args.worker, **_resolve_arm_payload(arm_argv, deadline=args.deadline)},

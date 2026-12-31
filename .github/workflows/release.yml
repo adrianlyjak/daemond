@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: henchy-release
+  group: daemond-release
   cancel-in-progress: false
 
 jobs:
@@ -116,14 +116,14 @@ jobs:
             dist/*
 
   publish-pypi:
-    if: github.repository == 'adrianlyjak/henchy'
+    if: github.repository == 'adrianlyjak/daemond'
     needs:
       - build
       - release
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/henchy
+      url: https://pypi.org/p/daemond
     permissions:
       id-token: write
     steps:

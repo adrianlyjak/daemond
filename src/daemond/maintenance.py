@@ -14,7 +14,7 @@ DEFAULT_RETENTION_DAYS = 30
 
 
 def retention_days_from_env() -> int:
-    raw = os.environ.get("HENCHY_RETENTION_DAYS", str(DEFAULT_RETENTION_DAYS))
+    raw = os.environ.get("DAEMOND_RETENTION_DAYS", str(DEFAULT_RETENTION_DAYS))
     try:
         days = int(raw)
         if days < 0 or days > 36500:
@@ -22,7 +22,7 @@ def retention_days_from_env() -> int:
         return days
     except ValueError:
         logging.getLogger(__name__).warning(
-            "Invalid HENCHY_RETENTION_DAYS=%r; using %s", raw, DEFAULT_RETENTION_DAYS
+            "Invalid DAEMOND_RETENTION_DAYS=%r; using %s", raw, DEFAULT_RETENTION_DAYS
         )
         return DEFAULT_RETENTION_DAYS
 

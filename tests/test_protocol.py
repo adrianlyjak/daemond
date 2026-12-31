@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from henchy.daemon import Daemon
-from henchy.protocol import MAX_FRAME_BYTES, decode_frame, encode_frame
+from daemond.daemon import Daemon
+from daemond.protocol import MAX_FRAME_BYTES, decode_frame, encode_frame
 
 
 @pytest.mark.asyncio

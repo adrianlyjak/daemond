@@ -58,7 +58,7 @@ PROVIDER_SESSION_KIND: dict[Provider, str] = {
     # The identifier a provider's own logs record for the same conversation:
     # Claude writes ``session_id`` into its transcript, Codex writes the thread
     # ID into its rollout file. This is the join key an outside usage collector
-    # uses to match a native session to an Henchy worker.
+    # uses to match a native session to an Daemond worker.
     Provider.CLAUDE: "claude_session_id",
     Provider.CODEX: "codex_thread_id",
     # agy names its conversation directory after this ID.
@@ -67,7 +67,7 @@ PROVIDER_SESSION_KIND: dict[Provider, str] = {
 
 DISPATCHER_ENVIRONMENT: tuple[tuple[str, str], ...] = (
     # The variable a coding agent exports into the shell it runs commands in,
-    # and the session kind that variable holds. ``henchy spawn`` runs in that
+    # and the session kind that variable holds. ``daemond spawn`` runs in that
     # shell, so its own environment names the session that dispatched the
     # worker. Both are set per session by the agent itself, so a worker never
     # inherits one: ``provider_environment`` strips both before a provider
@@ -96,11 +96,11 @@ class SelectorKind(StrEnum):
     PREFIX = "prefix"
 
 
-class HenchyError(Exception):
+class DaemondError(Exception):
     code: str
 
 
-class BudgetExceeded(HenchyError):
+class BudgetExceeded(DaemondError):
     code = "budget_exceeded"
 
     def __init__(
@@ -126,7 +126,7 @@ class BudgetExceeded(HenchyError):
         )
 
 
-class LimitExceeded(HenchyError):
+class LimitExceeded(DaemondError):
     code = "limit_exceeded"
 
     def __init__(self, *, tag: str, active_count: int, max_active: int) -> None:
@@ -139,7 +139,7 @@ class LimitExceeded(HenchyError):
         )
 
 
-class NameTaken(HenchyError):
+class NameTaken(DaemondError):
     code = "name_taken"
 
     def __init__(
@@ -414,7 +414,7 @@ def provider_environment(environment: Mapping[str, str]) -> dict[str, str]:
 
     The daemon is long-lived and shared, so whatever session happened to start
     it stays in its environment and would otherwise be inherited by every
-    worker it launches. A Codex worker that ran ``henchy spawn`` would then
+    worker it launches. A Codex worker that ran ``daemond spawn`` would then
     report that stale session as the dispatcher instead of its own thread.
     Both agents set their own variable per session, so removing the inherited
     one costs nothing and leaves each worker naming only itself.

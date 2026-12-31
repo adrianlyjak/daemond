@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from henchy.models import (
+from daemond.models import (
     DeliveryAck,
     DeliveryResult,
     DeliveryState,
@@ -19,9 +19,9 @@ from henchy.models import (
     WorkerState,
     provider_failure_message,
 )
-from henchy.protocol import MAX_EVENT_BYTES, ProviderError
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.protocol import MAX_EVENT_BYTES, ProviderError
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 
 @dataclass
@@ -502,7 +502,7 @@ async def test_oversized_completed_event_moves_worker_to_idle(tmp_path) -> None:
 
     assert store.get_worker(worker.id).state is WorkerState.IDLE
     assert event.payload["active_turn_id"] == "turn-1"
-    assert "henchy_truncated" in event.payload
+    assert "daemond_truncated" in event.payload
     await supervisor.close()
 
 
@@ -569,7 +569,7 @@ async def test_wait_finds_terminal_event_after_more_than_one_page(tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_recv_pages_large_events_by_bytes(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr("henchy.supervisor.MAX_RESULT_BYTES", 1_000)
+    monkeypatch.setattr("daemond.supervisor.MAX_RESULT_BYTES", 1_000)
     store = Store(tmp_path / "state.sqlite3")
     worker = store.create_worker(name="verbose", provider=Provider.CODEX, workspace=str(tmp_path))
     for index in range(4):
@@ -592,7 +592,7 @@ async def test_recv_pages_large_events_by_bytes(monkeypatch, tmp_path) -> None:
     assert received == expected
     assert page["has_more"] is False
 
-    monkeypatch.setattr("henchy.supervisor.MAX_RESULT_BYTES", 1)
+    monkeypatch.setattr("daemond.supervisor.MAX_RESULT_BYTES", 1)
     oversized = store.append_event(worker.id, "provider.raw", {"raw": "y" * 2_000})
 
     last = await supervisor.recv(worker.id, after=page["cursor"], limit=10)
@@ -604,7 +604,7 @@ async def test_recv_pages_large_events_by_bytes(monkeypatch, tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_history_pages_large_events_by_bytes(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr("henchy.supervisor.MAX_RESULT_BYTES", 1_000)
+    monkeypatch.setattr("daemond.supervisor.MAX_RESULT_BYTES", 1_000)
     store = Store(tmp_path / "state.sqlite3")
     worker = store.create_worker(name="verbose", provider=Provider.CODEX, workspace=str(tmp_path))
     for _ in range(3):
@@ -1449,7 +1449,7 @@ async def test_arm_completes_once_with_environment(tmp_path) -> None:
     script.write_text(
         "import json, os, sys\n"
         "with open(sys.argv[1], 'w') as f:\n"
-        " json.dump({k: v for k, v in os.environ.items() if k.startswith('HENCHY_')}, f)\n"
+        " json.dump({k: v for k, v in os.environ.items() if k.startswith('DAEMOND_')}, f)\n"
     )
     arm = await supervisor.arm(
         worker.id, [sys.executable, str(script), str(output)], str(tmp_path), 10
@@ -1457,13 +1457,13 @@ async def test_arm_completes_once_with_environment(tmp_path) -> None:
     await supervisor._record_provider_event(worker.id, "turn.completed", {}, None)
     await _wait_arm_done(store, arm["id"])
     env = json.loads(output.read_text())
-    assert env["HENCHY_OUTCOME"] == "completed"
-    assert env["HENCHY_WORKER"] == worker.name
-    assert env["HENCHY_WORKER_ID"] == worker.id
-    assert env["HENCHY_ARM_ID"] == arm["id"]
-    assert env["HENCHY_QUEUED"] == "0"
-    assert int(env["HENCHY_EVENT_ID"]) > 0
-    assert "HENCHY_ERROR" not in env
+    assert env["DAEMOND_OUTCOME"] == "completed"
+    assert env["DAEMOND_WORKER"] == worker.name
+    assert env["DAEMOND_WORKER_ID"] == worker.id
+    assert env["DAEMOND_ARM_ID"] == arm["id"]
+    assert env["DAEMOND_QUEUED"] == "0"
+    assert int(env["DAEMOND_EVENT_ID"]) > 0
+    assert "DAEMOND_ERROR" not in env
     await supervisor._notify_events()
     await asyncio.sleep(0.02)
     assert store.get_arm(arm["id"]).state == "done"
@@ -1520,9 +1520,9 @@ async def test_arm_failure_with_queue_and_stop(tmp_path) -> None:
     code = (
         "import os,pathlib,sys; "
         "pathlib.Path(sys.argv[1]).write_text("
-        "os.environ['HENCHY_OUTCOME']+' '+"
-        "os.environ['HENCHY_QUEUED']+' '+"
-        "os.environ['HENCHY_ERROR'])"
+        "os.environ['DAEMOND_OUTCOME']+' '+"
+        "os.environ['DAEMOND_QUEUED']+' '+"
+        "os.environ['DAEMOND_ERROR'])"
     )
     arm = await supervisor.arm(
         worker.id, [sys.executable, "-c", code, str(output)], str(tmp_path), 10
@@ -1677,7 +1677,7 @@ async def test_arm_does_not_fire_during_claimed_delivery(tmp_path) -> None:
 async def test_arm_timeout_is_recorded_without_retry(tmp_path, monkeypatch) -> None:
     import time
 
-    import henchy.supervisor as supervisor_module
+    import daemond.supervisor as supervisor_module
 
     monkeypatch.setattr(supervisor_module, "ARM_COMMAND_TIMEOUT_SECONDS", 0.02)
     store = Store(tmp_path / "state.sqlite3")

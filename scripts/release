@@ -69,7 +69,7 @@ if [[ "$release" != "current" ]]; then
 fi
 
 if ! git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-    git tag -a "$tag" -m "Henchy $tag"
+    git tag -a "$tag" -m "Daemond $tag"
 fi
 if [[ "$release" == "current" ]]; then
     git push origin "refs/tags/$tag"

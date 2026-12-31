@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from henchy.models import Provider, UsageBasis, UsageScope
-from henchy.usage import usage_observation
+from daemond.models import Provider, UsageBasis, UsageScope
+from daemond.usage import usage_observation
 
 
 def test_acp_turn_usage_is_incremental_across_all_providers() -> None:

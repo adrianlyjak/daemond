@@ -1,7 +1,7 @@
 """Opt-in live ACP smoke tests against real agy, claude-agent-acp, and codex-acp.
 
 Skipped during normal offline ``pytest``. Run explicitly with:
-    HENCHY_LIVE_ACP=1 uv run --extra dev pytest tests/test_acp_live_smoke.py -v
+    DAEMOND_LIVE_ACP=1 uv run --extra dev pytest tests/test_acp_live_smoke.py -v
 """
 
 from __future__ import annotations
@@ -13,14 +13,14 @@ from typing import Any
 
 import pytest
 
-from henchy.models import DeliveryResult, MessageMode, Provider, WorkerState
-from henchy.providers.acp import resolve_acp_command
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.models import DeliveryResult, MessageMode, Provider, WorkerState
+from daemond.providers.acp import resolve_acp_command
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("HENCHY_LIVE_ACP") != "1",
-    reason="live ACP smoke tests require HENCHY_LIVE_ACP=1",
+    os.environ.get("DAEMOND_LIVE_ACP") != "1",
+    reason="live ACP smoke tests require DAEMOND_LIVE_ACP=1",
 )
 
 
@@ -45,7 +45,7 @@ async def test_live_acp_tool_turn_and_cold_resume(tmp_path: Path, provider: Prov
     (workspace / "secret.txt").write_text(token + "\n", encoding="utf-8")
 
     state_dir = tmp_path / "state"
-    store = Store(state_dir / "henchy.sqlite3")
+    store = Store(state_dir / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=state_dir)
     await supervisor.initialize()
     worker_name = f"live-{provider.value}"
@@ -122,7 +122,7 @@ async def test_live_acp_appended_system_prompt_survives_cold_resume_and_restart(
     )
 
     state_dir = tmp_path / "state"
-    db_path = state_dir / "henchy.sqlite3"
+    db_path = state_dir / "daemond.sqlite3"
     worker_name = f"live-sysprompt-{provider.value}"
     config = {**_provider_config(provider), "system_prompt": system_prompt}
 
@@ -197,7 +197,7 @@ async def test_live_acp_fork_cwd_set_model_reap_and_context_tokens(
     marker_file.write_text(marker_val + "\n", encoding="utf-8")
 
     state_dir = tmp_path / "state"
-    store = Store(state_dir / "henchy.sqlite3")
+    store = Store(state_dir / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=0.3, state_dir=state_dir)
     await supervisor.initialize()
     src_name = f"live-src-{provider.value}"

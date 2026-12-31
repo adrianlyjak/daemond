@@ -3,7 +3,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 try:
-    __version__ = version("henchy")
+    __version__ = version("daemond")
 except PackageNotFoundError:
     # Allow imports from an unpackaged source tree.
     __version__ = "0+unknown"

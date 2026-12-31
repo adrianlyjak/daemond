@@ -2,7 +2,7 @@
 
 ## Scope
 
-Henchy runs as a local daemon owned by a single user over a Unix domain socket (`0600`) inside a private state directory (`0700`), launching local ACP provider subprocesses using the host user's installed CLIs.
+Daemond runs as a local daemon owned by a single user over a Unix domain socket (`0600`) inside a private state directory (`0700`), launching local ACP provider subprocesses using the host user's installed CLIs.
 
 Security-sensitive boundaries include:
 
@@ -16,4 +16,4 @@ Security-sensitive boundaries include:
 
 Please do not open a public GitHub issue for security vulnerabilities. Report vulnerabilities privately via GitHub Security Advisories on this repository so they can be verified and patched before public disclosure.
 
-Include a clear description of the boundary crossed, reproduction steps, and affected Henchy version.
+Include a clear description of the boundary crossed, reproduction steps, and affected Daemond version.

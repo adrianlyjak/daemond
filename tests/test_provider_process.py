@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from henchy.providers.process import process_start, terminate_owned_process
+from daemond.providers.process import process_start, terminate_owned_process
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Requires /proc")
@@ -16,9 +16,9 @@ async def test_terminate_owned_process_requires_worker_marker(owned: bool) -> No
     worker_id = "worker-1"
     env = os.environ.copy()
     if owned:
-        env["HENCHY_WORKER_ID"] = worker_id
+        env["DAEMOND_WORKER_ID"] = worker_id
     else:
-        env.pop("HENCHY_WORKER_ID", None)
+        env.pop("DAEMOND_WORKER_ID", None)
     child = await asyncio.create_subprocess_exec(
         sys.executable, "-c", "import time; time.sleep(60)", env=env, start_new_session=True
     )

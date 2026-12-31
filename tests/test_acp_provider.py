@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from henchy.client import Client
-from henchy.models import (
+from daemond.client import Client
+from daemond.models import (
     DeliveryResult,
     MessageMode,
     Provider,
@@ -20,15 +20,15 @@ from henchy.models import (
     subprocess_path,
     validated_config,
 )
-from henchy.protocol import ProviderError
-from henchy.providers import create_adapter
-from henchy.providers.acp import (
+from daemond.protocol import ProviderError
+from daemond.providers import create_adapter
+from daemond.providers.acp import (
     AcpAdapter,
     build_acp_environment,
     resolve_acp_command,
 )
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 FAKE_ACP_SERVER = r"""
 import json
@@ -691,19 +691,19 @@ def test_environment_strips_api_keys_and_sets_provider_vars(
     assert "CLAUDECODE" not in claude_env
     assert "CLAUDE_CODE_SESSION_ID" not in claude_env
     assert claude_env["CLAUDE_CODE_EXECUTABLE"] == "/opt/bin/claude"
-    assert claude_env["HENCHY_WORKER_ID"] == "w-1"
-    assert claude_env["HENCHY_ATTRIBUTION_TAG"] == "team-a"
+    assert claude_env["DAEMOND_WORKER_ID"] == "w-1"
+    assert claude_env["DAEMOND_ATTRIBUTION_TAG"] == "team-a"
 
     codex_env = build_acp_environment(
         Provider.CODEX,
         "w-2",
-        {"codex_path": "/opt/bin/henchy-codex"},
+        {"codex_path": "/opt/bin/daemond-codex"},
         source=source,
     )
     assert "OPENAI_API_KEY" not in codex_env
     assert "CODEX_API_KEY" not in codex_env
     assert "CODEX_HOME" not in codex_env
-    assert codex_env["CODEX_PATH"] == "/opt/bin/henchy-codex"
+    assert codex_env["CODEX_PATH"] == "/opt/bin/daemond-codex"
     assert codex_env["INITIAL_AGENT_MODE"] == "agent-full-access"
 
     agy_env = build_acp_environment(Provider.AGY, "w-3", {}, source=source)
@@ -718,7 +718,7 @@ def test_resolve_acp_command_priority_and_missing_binary_error(
         "/bin/custom-acp"
     ]
     assert resolve_acp_command(
-        Provider.CLAUDE, {}, env={"HENCHY_CLAUDE_ACP_BIN": "/opt/claude-acp"}
+        Provider.CLAUDE, {}, env={"DAEMOND_CLAUDE_ACP_BIN": "/opt/claude-acp"}
     ) == ["/opt/claude-acp"]
     assert resolve_acp_command(Provider.AGY, {"agy_path": "/opt/agy"}, env={}) == [
         "/opt/agy",
@@ -752,14 +752,14 @@ async def test_supervisor_acp_tool_turn_usage_cold_resume_and_arm(
     monkeypatch.setenv("FAKE_ACP_STEERING", "1")
     monkeypatch.setenv("FAKE_ACP_RESUME", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
         arm_marker = tmp_path / "arm_ran.txt"
         arm_script = tmp_path / "arm.py"
         arm_script.write_text(
-            f"import os; open({str(arm_marker)!r}, 'w').write(os.environ['HENCHY_OUTCOME'])\n",
+            f"import os; open({str(arm_marker)!r}, 'w').write(os.environ['DAEMOND_OUTCOME'])\n",
             encoding="utf-8",
         )
         spawned = await supervisor.spawn(
@@ -840,7 +840,7 @@ async def test_acp_live_steering_and_interrupt_reuse(
     monkeypatch.setenv("FAKE_ACP_PROVIDER", "codex")
     monkeypatch.setenv("FAKE_ACP_STEERING", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -901,7 +901,7 @@ async def test_acp_agy_model_fallback_queueing_and_load_replay_suppression(
     monkeypatch.setenv("FAKE_ACP_RESUME", "0")
     monkeypatch.setenv("FAKE_ACP_LOAD", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -970,7 +970,7 @@ async def test_claude_dontask_emulation_and_compaction_and_rpc_failure(
     monkeypatch.setenv("FAKE_ACP_PROVIDER", "claude")
     monkeypatch.setenv("FAKE_ACP_ASK_PERMISSION", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -1015,7 +1015,7 @@ async def test_claude_dontask_emulation_and_compaction_and_rpc_failure(
 async def test_cli_spawn_forwards_resolved_acp_command(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import henchy.cli as cli_module
+    import daemond.cli as cli_module
 
     captured: list[dict[str, Any]] = []
 
@@ -1028,7 +1028,7 @@ async def test_cli_spawn_forwards_resolved_acp_command(
             return {"worker": {"id": "w-1"}}
 
     monkeypatch.setattr(cli_module, "Client", FakeClient)
-    monkeypatch.setenv("HENCHY_CLAUDE_ACP_BIN", "/opt/bin/claude-agent-acp")
+    monkeypatch.setenv("DAEMOND_CLAUDE_ACP_BIN", "/opt/bin/claude-agent-acp")
 
     args = cli_module.parse_args(
         [
@@ -1097,7 +1097,7 @@ async def test_acp_crash_recovery_resets_session_loaded_and_resumes_on_respawn(
     monkeypatch.setenv("FAKE_ACP_PROVIDER", "claude")
     monkeypatch.setenv("FAKE_ACP_RESUME", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -1146,7 +1146,7 @@ async def test_acp_steer_refusal_queues_auto_and_preserves_running_worker_on_ste
     # Server does NOT advertise _session/steering despite Claude profile having live_steer=True.
     monkeypatch.setenv("FAKE_ACP_STEERING", "0")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -1188,7 +1188,7 @@ async def test_acp_stop_suppresses_late_turn_completion_and_queued_relaunch(
     monkeypatch.setenv("FAKE_ACP_PROVIDER", "codex")
     monkeypatch.setenv("FAKE_ACP_STEERING", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -1217,7 +1217,7 @@ async def test_acp_stop_suppresses_late_turn_completion_and_queued_relaunch(
 async def test_acp_steer_timeout_is_ambiguous_and_interrupt_timeout_resets_before_next_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import henchy.providers.acp as acp_module
+    import daemond.providers.acp as acp_module
 
     server = _install_fake_server(tmp_path)
     state_file = tmp_path / "ambig_state.json"
@@ -1225,7 +1225,7 @@ async def test_acp_steer_timeout_is_ambiguous_and_interrupt_timeout_resets_befor
     monkeypatch.setenv("FAKE_ACP_PROVIDER", "codex")
     monkeypatch.setenv("FAKE_ACP_STEERING", "1")
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
     try:
@@ -1361,7 +1361,7 @@ async def test_acp_system_prompt_wire_payload_across_new_resume_load_and_daemon_
         }
     )
 
-    db_path = tmp_path / f"henchy_{provider.value}_{resume_method.replace('/', '_')}.sqlite3"
+    db_path = tmp_path / f"daemond_{provider.value}_{resume_method.replace('/', '_')}.sqlite3"
     store = Store(db_path)
     supervisor = Supervisor(store, idle_provider_lease=60.0, state_dir=tmp_path)
     await supervisor.initialize()
@@ -1649,7 +1649,7 @@ async def test_acp_fork_inherits_config_applies_model_and_cold_resumes(
         arm_marker = tmp_path / f"fork_arm_{provider.value}.txt"
         arm_script = tmp_path / f"fork_arm_{provider.value}.py"
         arm_script.write_text(
-            f"import os; open({str(arm_marker)!r}, 'w').write(os.environ['HENCHY_OUTCOME'])\n",
+            f"import os; open({str(arm_marker)!r}, 'w').write(os.environ['DAEMOND_OUTCOME'])\n",
             encoding="utf-8",
         )
         extra_overrides: dict[str, Any] = {"model": override_model}
@@ -2091,7 +2091,7 @@ def test_validated_config_validates_bare() -> None:
 def test_bare_codex_home_and_agy_dir_isolation(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from henchy.providers.acp import (
+    from daemond.providers.acp import (
         BARE_CODEX_CONFIG_TOML,
         build_acp_environment,
         find_acp_command,
@@ -2109,7 +2109,7 @@ def test_bare_codex_home_and_agy_dir_isolation(
     source_env = {
         "HOME": str(fake_home),
         "PATH": os.environ.get("PATH", ""),
-        "HENCHY_BARE_ROOT": str(bare_root),
+        "DAEMOND_BARE_ROOT": str(bare_root),
     }
 
     # Codex bare environment sets durable CODEX_HOME without touching HOME
@@ -2166,7 +2166,7 @@ def test_bare_codex_home_and_agy_dir_isolation(
 async def test_acp_claude_bare_wire_payload_across_new_resume_and_fork(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from henchy.providers.acp import CLAUDE_BARE_TOOLS
+    from daemond.providers.acp import CLAUDE_BARE_TOOLS
 
     server = _install_fake_server(tmp_path)
     state_file = tmp_path / "claude_bare_state.json"

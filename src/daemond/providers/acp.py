@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from henchy import __version__
-from henchy.protocol import ProviderError
+from daemond import __version__
+from daemond.protocol import ProviderError
 
 from ..models import Provider, provider_environment, subprocess_path
 from .acp_client import AcpClient, AcpProtocolError, AcpResponseError
@@ -94,7 +94,7 @@ PROFILES: dict[Provider, AcpProviderProfile] = {
         live_steer=False,
         session_id_key="conversation_id",
         effort_config_ids=("thought_level", "effort", "reasoning_effort"),
-        env_bin_var="HENCHY_AGY_ACP_BIN",
+        env_bin_var="DAEMOND_AGY_ACP_BIN",
         npm_binary=None,
         npm_package=None,
     ),
@@ -103,7 +103,7 @@ PROFILES: dict[Provider, AcpProviderProfile] = {
         live_steer=True,
         session_id_key="session_id",
         effort_config_ids=("effort", "thought_level", "reasoning_effort"),
-        env_bin_var="HENCHY_CLAUDE_ACP_BIN",
+        env_bin_var="DAEMOND_CLAUDE_ACP_BIN",
         npm_binary="claude-agent-acp",
         npm_package="@agentclientprotocol/claude-agent-acp",
     ),
@@ -112,7 +112,7 @@ PROFILES: dict[Provider, AcpProviderProfile] = {
         live_steer=True,
         session_id_key="thread_id",
         effort_config_ids=("reasoning_effort", "effort", "thought_level"),
-        env_bin_var="HENCHY_CODEX_ACP_BIN",
+        env_bin_var="DAEMOND_CODEX_ACP_BIN",
         npm_binary="codex-acp",
         npm_package="@agentclientprotocol/codex-acp",
     ),
@@ -122,7 +122,7 @@ PROFILES: dict[Provider, AcpProviderProfile] = {
 def default_acp_bin_dir() -> Path:
     xdg_data = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg_data) if xdg_data else Path.home() / ".local" / "share"
-    return base / "henchy" / "acp" / "node_modules" / ".bin"
+    return base / "daemond" / "acp" / "node_modules" / ".bin"
 
 
 def _resolved_home(
@@ -143,12 +143,12 @@ def default_bare_dir(
     home: Path | None = None,
 ) -> Path:
     source = os.environ if env is None else env
-    if override := source.get("HENCHY_BARE_ROOT"):
+    if override := source.get("DAEMOND_BARE_ROOT"):
         return Path(override).expanduser() / provider.value
     xdg_data = source.get("XDG_DATA_HOME")
     resolved_home = _resolved_home(env, home)
     base = Path(xdg_data).expanduser() if xdg_data else resolved_home / ".local" / "share"
-    return base / "henchy" / "bare" / provider.value
+    return base / "daemond" / "bare" / provider.value
 
 
 def _ensure_auth_symlink(link_path: Path, source_path: Path) -> None:
@@ -352,9 +352,9 @@ def build_acp_environment(
         env["INITIAL_AGENT_MODE"] = _codex_initial_mode(config)
         if config.get("bare"):
             env["CODEX_HOME"] = str(ensure_bare_codex_home(env=base))
-    env["HENCHY_WORKER_ID"] = worker_id
+    env["DAEMOND_WORKER_ID"] = worker_id
     if tag := config.get("attribution_tag"):
-        env["HENCHY_ATTRIBUTION_TAG"] = str(tag)
+        env["DAEMOND_ATTRIBUTION_TAG"] = str(tag)
     return env
 
 
@@ -998,7 +998,7 @@ class AcpAdapter:
                 {
                     "protocolVersion": ACP_PROTOCOL_VERSION,
                     "clientCapabilities": {},
-                    "clientInfo": {"name": "henchy", "version": __version__},
+                    "clientInfo": {"name": "daemond", "version": __version__},
                 },
                 timeout=INITIALIZE_TIMEOUT_SECONDS,
             )
@@ -1254,10 +1254,10 @@ class AcpAdapter:
             async for message in client.iter_events():
                 method = str(message.get("method", "unknown"))
                 params = message.get("params")
-                if method in {"henchy/acpStderr", "henchy/acpStdoutDiagnostic"}:
+                if method in {"daemond/acpStderr", "daemond/acpStdoutDiagnostic"}:
                     text = params.get("text") if isinstance(params, Mapping) else None
                     if isinstance(text, str) and text.strip():
-                        source = "acp/stderr" if method == "henchy/acpStderr" else "acp/stdout"
+                        source = "acp/stderr" if method == "daemond/acpStderr" else "acp/stdout"
                         await self._emit("provider.raw", {"message": text}, source)
                 elif method == "session/update" and isinstance(params, Mapping):
                     await self._handle_session_update(params)

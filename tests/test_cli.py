@@ -6,12 +6,12 @@ from typing import Any
 
 import pytest
 
-import henchy
-import henchy.cli as cli_module
+import daemond
+import daemond.cli as cli_module
 
 
 def test_package_version_matches_distribution_metadata() -> None:
-    assert henchy.__version__ == version("henchy")
+    assert daemond.__version__ == version("daemond")
 
 
 def test_version_flag_prints_distribution_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -19,7 +19,7 @@ def test_version_flag_prints_distribution_version(capsys: pytest.CaptureFixture[
         cli_module.main(["--version"])
 
     assert caught.value.code == 0
-    assert capsys.readouterr().out == f"{version('henchy')}\n"
+    assert capsys.readouterr().out == f"{version('daemond')}\n"
 
 
 @pytest.mark.asyncio
@@ -37,7 +37,7 @@ async def test_codex_spawn_sends_launcher_to_resident_daemon(
             return {}
 
     monkeypatch.setattr(cli_module, "Client", RecordingClient)
-    monkeypatch.setenv("HENCHY_CODEX_ACP_BIN", "/tools/codex-acp")
+    monkeypatch.setenv("DAEMOND_CODEX_ACP_BIN", "/tools/codex-acp")
     args = cli_module.build_parser().parse_args(
         [
             "--state-dir",
@@ -558,7 +558,7 @@ async def test_arm_list_forwards_all_and_limit_and_validates_flags(
         (["--list", "--", "echo"], "does not take a worker or command"),
         (["--list", "--"], "does not take a worker or command"),
         (["--cancel", "worker", "--"], "takes only a worker name"),
-        (["worker"], "usage: henchy arm"),
+        (["worker"], "usage: daemond arm"),
     ]
     for tail, pattern in invalid_cases:
         args = cli_module.parse_args(["--state-dir", str(tmp_path), "arm", *tail])
@@ -704,9 +704,9 @@ async def test_spawn_arm_rejects_invalid_usage_before_request(
 
     bad_cases = [
         (["--arm-deadline", "10m", "Fix bug"], "--arm-deadline requires --arm"),
-        (["Fix bug", "--arm"], "usage: henchy spawn"),
-        (["Fix bug", "--arm", "--"], "usage: henchy spawn"),
-        (["Fix bug", "--arm="], "usage: henchy spawn"),
+        (["Fix bug", "--arm"], "usage: daemond spawn"),
+        (["Fix bug", "--arm", "--"], "usage: daemond spawn"),
+        (["Fix bug", "--arm="], "usage: daemond spawn"),
         (["Fix bug", "--arm", "missing-cmd"], "arm command not found"),
         (["--arm-deadline", "0", "Fix bug", "--arm", "echo"], "positive and finite"),
         (["--arm-deadline=-5s", "Fix bug", "--arm", "echo"], "positive and finite"),
@@ -825,7 +825,7 @@ def _cli_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
             return {}
 
     monkeypatch.setattr(cli_module, "Client", _Client)
-    for var in ("HENCHY_CLAUDE_ACP_BIN", "HENCHY_CODEX_ACP_BIN", "HENCHY_AGY_BIN"):
+    for var in ("DAEMOND_CLAUDE_ACP_BIN", "DAEMOND_CODEX_ACP_BIN", "DAEMOND_AGY_BIN"):
         monkeypatch.delenv(var, raising=False)
 
     async def run(*argv: str) -> dict[str, Any]:
@@ -1343,7 +1343,7 @@ async def test_spawn_bare_flag_passes_config_and_agy_flags(
             return {"ok": True}
 
     monkeypatch.setattr(cli_module, "Client", FakeClient)
-    monkeypatch.setenv("HENCHY_BARE_ROOT", str(tmp_path / "bare-root"))
+    monkeypatch.setenv("DAEMOND_BARE_ROOT", str(tmp_path / "bare-root"))
 
     for provider in ("claude", "codex", "agy"):
         args = cli_module.parse_args(

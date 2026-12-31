@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from henchy.cli import _run, build_parser
-from henchy.client import Client, ClientError
-from henchy.store import Store
-from henchy.supervisor import Supervisor
+from daemond.cli import _run, build_parser
+from daemond.client import Client, ClientError
+from daemond.store import Store
+from daemond.supervisor import Supervisor
 
 
 @pytest.mark.parametrize("with_pid", [False, True])
@@ -64,7 +64,7 @@ async def test_stop_cleans_stale_files_without_a_lock_file(tmp_path: Path) -> No
 
 
 async def test_start_reports_child_failure_immediately(tmp_path: Path) -> None:
-    (tmp_path / "henchy.sqlite3").mkdir()
+    (tmp_path / "daemond.sqlite3").mkdir()
     log_path = tmp_path / "daemon.log"
     log_path.write_text("output from an earlier start\n")
     client = Client(tmp_path, start_timeout=10)
@@ -110,7 +110,7 @@ async def test_daemon_status_reports_lock_ownership(tmp_path: Path, stale_socket
 
 
 async def test_supervisor_closes_adapters_concurrently(tmp_path: Path) -> None:
-    supervisor = Supervisor(Store(tmp_path / "henchy.sqlite3"))
+    supervisor = Supervisor(Store(tmp_path / "daemond.sqlite3"))
     started = 0
     all_started = asyncio.Event()
 

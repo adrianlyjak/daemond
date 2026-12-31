@@ -54,7 +54,7 @@ def _truncate_event_strings(value: Any) -> Any:
             return value
         prefix = encoded[:_MAX_EVENT_STRING_BYTES].decode(errors="ignore")
         omitted = len(encoded) - len(prefix.encode())
-        return f"{prefix}…[henchy truncated {omitted} bytes]"
+        return f"{prefix}…[daemond truncated {omitted} bytes]"
     if isinstance(value, list):
         return [_truncate_event_strings(item) for item in value]
     if isinstance(value, dict):
@@ -71,7 +71,7 @@ def constrain_event_payload(payload: JsonObject) -> JsonObject:
 
     metadata = {"original_bytes": len(encoded)}
     truncated = cast(JsonObject, _truncate_event_strings(payload))
-    truncated["henchy_truncated"] = metadata
+    truncated["daemond_truncated"] = metadata
     if len(_compact_json_bytes(truncated)) <= MAX_EVENT_BYTES:
         return truncated
 
@@ -79,11 +79,11 @@ def constrain_event_payload(payload: JsonObject) -> JsonObject:
     scalars: JsonObject = {
         key: value
         for key, value in truncated.items()
-        if key != "henchy_truncated" and isinstance(value, scalar_types)
+        if key != "daemond_truncated" and isinstance(value, scalar_types)
     }
-    scalars["henchy_truncated"] = metadata
+    scalars["daemond_truncated"] = metadata
     while len(_compact_json_bytes(scalars)) > MAX_EVENT_BYTES:
-        removable = next((key for key in reversed(scalars) if key != "henchy_truncated"), None)
+        removable = next((key for key in reversed(scalars) if key != "daemond_truncated"), None)
         if removable is None:
             break
         del scalars[removable]

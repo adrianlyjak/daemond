@@ -11,9 +11,9 @@ from typing import Any
 import pytest
 from _helpers import StubFactory, run_cli_capture, start_test_daemon
 
-from henchy.client import Client, ClientError
-from henchy.daemon import daemon_info_path
-from henchy.models import (
+from daemond.client import Client, ClientError
+from daemond.daemon import daemon_info_path
+from daemond.models import (
     BudgetExceeded,
     DeliveryResult,
     DeliveryState,
@@ -23,10 +23,10 @@ from henchy.models import (
     UsageScope,
     WorkerState,
 )
-from henchy.store import Store
-from henchy.supervisor import Supervisor
-from henchy.usage import UsageObservation
-from henchy.usage_report import query_usage
+from daemond.store import Store
+from daemond.supervisor import Supervisor
+from daemond.usage import UsageObservation
+from daemond.usage_report import query_usage
 
 
 @pytest.mark.asyncio
@@ -34,7 +34,7 @@ async def test_budget_enforcement_raise_prefix_interrupt_and_queued_drain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # gpt-6-astra: $10/M input, $50/M output -> 200k in + 20k out = $3.00.
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     factory = StubFactory()
     sup = Supervisor(store, adapter_factory=factory)
     try:
@@ -172,7 +172,7 @@ async def test_budget_enforcement_raise_prefix_interrupt_and_queued_drain(
 
 @pytest.mark.asyncio
 async def test_provider_scoped_bare_rollout_and_stop_preserves_model(tmp_path: Path) -> None:
-    db_path = tmp_path / "henchy.sqlite3"
+    db_path = tmp_path / "daemond.sqlite3"
     sessions_dir = tmp_path / "bare-codex-sessions"
     store = Store(db_path)
     factory = StubFactory()
@@ -300,7 +300,7 @@ async def test_provider_scoped_bare_rollout_and_stop_preserves_model(tmp_path: P
 async def test_budget_survives_restart_and_caches_hundreds_of_workers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db_path = tmp_path / "henchy.sqlite3"
+    db_path = tmp_path / "daemond.sqlite3"
     store1 = Store(db_path)
     sup1 = Supervisor(store1, adapter_factory=StubFactory())
     await sup1.initialize()
@@ -363,7 +363,7 @@ async def test_budget_survives_restart_and_caches_hundreds_of_workers(
 async def test_cli_budget_exit_code_and_version_skew(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from henchy import client as client_module
+    from daemond import client as client_module
 
     factory = StubFactory()
     daemon, serve_task, store = await start_test_daemon(tmp_path, factory)

@@ -1,6 +1,6 @@
 # Contributing
 
-Henchy is a zero-runtime-dependency Python 3.13+ CLI and local supervisor managed with `uv`.
+Daemond is a zero-runtime-dependency Python 3.13+ CLI and local supervisor managed with `uv`.
 
 ## Development Setup
 

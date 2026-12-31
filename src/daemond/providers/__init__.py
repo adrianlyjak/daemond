@@ -1,4 +1,4 @@
-"""Provider lifecycle adapters for host-local Henchy workers."""
+"""Provider lifecycle adapters for host-local Daemond workers."""
 
 from collections.abc import Mapping
 from pathlib import Path

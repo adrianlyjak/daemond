@@ -44,7 +44,7 @@ def _daemon_supports(running_version: str | None, minimum: tuple[int, int, int])
 def default_state_dir() -> Path:
     xdg_state = os.environ.get("XDG_STATE_HOME")
     base = Path(xdg_state) if xdg_state else Path.home() / ".local" / "state"
-    return base / "henchy"
+    return base / "daemond"
 
 
 class ClientError(RuntimeError):
@@ -64,7 +64,7 @@ class DaemonBusy(ClientError):
 class Client:
     def __init__(self, state_dir: Path | str | None = None, *, start_timeout: float = 10.0):
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
-        self.socket_path = self.state_dir / "henchy.sock"
+        self.socket_path = self.state_dir / "daemond.sock"
         self.info_path = daemon_info_path(self.state_dir)
         self.start_timeout = start_timeout
         self._version_resolved = False
@@ -119,7 +119,7 @@ class Client:
                 raise ClientError(
                     "daemon_version_skew",
                     f"the running daemon is {running}, this CLI is {__version__}, and cannot "
-                    f"{skew_reason}; run 'henchy daemon restart' (or --force) first",
+                    f"{skew_reason}; run 'daemond daemon restart' (or --force) first",
                 )
         try:
             return await self._request(operation, params or {})
@@ -173,7 +173,7 @@ class Client:
         cannot be relied on.
         """
 
-        database = self.state_dir / "henchy.sqlite3"
+        database = self.state_dir / "daemond.sqlite3"
         if not database.exists():
             return []
         rows = Store(database).worker_status_rows(state=WorkerState.RUNNING)
@@ -201,15 +201,15 @@ class Client:
             await self.restart_daemon()
         except DaemonBusy as busy:
             print(
-                f"henchy: the running daemon is {running}, this CLI is {__version__}. "
+                f"daemond: the running daemon is {running}, this CLI is {__version__}. "
                 f"Not restarting it while {', '.join(busy.workers)} "
                 f"{'is' if len(busy.workers) == 1 else 'are'} mid-turn. "
-                f"Run 'henchy daemon restart --force' to restart anyway.",
+                f"Run 'daemond daemon restart --force' to restart anyway.",
                 file=sys.stderr,
             )
             return False
         print(
-            f"henchy: restarted the daemon, {running} to {__version__}.",
+            f"daemond: restarted the daemon, {running} to {__version__}.",
             file=sys.stderr,
         )
         return True
@@ -262,7 +262,7 @@ class Client:
                 if not await wait_for_exit():
                     raise ClientError(
                         "daemon_stop_timeout",
-                        f"henchy daemon (pid {pid}) still holds daemon.lock "
+                        f"daemond daemon (pid {pid}) still holds daemon.lock "
                         f"after {loop.time() - started:.2f}s",
                     )
         with contextlib.suppress(FileNotFoundError):
@@ -287,7 +287,7 @@ class Client:
             writer.close()
             await writer.wait_closed()
         if not raw:
-            raise ConnectionResetError("henchy daemon closed the connection")
+            raise ConnectionResetError("daemond daemon closed the connection")
         response = decode_frame(raw)
         if response.get("id") != request_id:
             raise ClientError("protocol_error", "daemon returned a mismatched request id")
@@ -304,7 +304,7 @@ class Client:
         with log_path.open("ab") as log_file:
             log_start = log_file.tell()
             child = subprocess.Popen(  # noqa: ASYNC220, S603
-                [sys.executable, "-m", "henchy", "--state-dir", str(self.state_dir), "serve"],
+                [sys.executable, "-m", "daemond", "--state-dir", str(self.state_dir), "serve"],
                 stdin=subprocess.DEVNULL,
                 stdout=log_file,
                 stderr=log_file,
@@ -336,7 +336,7 @@ class Client:
             if exit_code is not None and exit_code != 0:
                 raise ClientError(
                     "daemon_start_failed",
-                    f"henchy daemon (pid {child.pid}) exited with status {exit_code}; "
+                    f"daemond daemon (pid {child.pid}) exited with status {exit_code}; "
                     f"see {log_path}\n{log_tail()}",
                 )
             await asyncio.sleep(0.05)
@@ -348,5 +348,5 @@ class Client:
             status = f"child pid {child.pid} exited; no daemon holds daemon.lock"
         raise ClientError(
             "daemon_start_timeout",
-            f"henchy daemon did not start: {status}; {last_error}; see {log_path}\n{log_tail()}",
+            f"daemond daemon did not start: {status}; {last_error}; see {log_path}\n{log_tail()}",
         )

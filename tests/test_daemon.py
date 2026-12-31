@@ -1,41 +1,41 @@
 from __future__ import annotations
 
-from henchy.daemon import DEFAULT_IDLE_TIMEOUT_SECONDS, idle_timeout_from_env
+from daemond.daemon import DEFAULT_IDLE_TIMEOUT_SECONDS, idle_timeout_from_env
 
 
 def test_idle_timeout_from_env_defaults_when_unset(monkeypatch) -> None:
-    monkeypatch.delenv("HENCHY_IDLE_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("DAEMOND_IDLE_TIMEOUT_SECONDS", raising=False)
     assert idle_timeout_from_env() == DEFAULT_IDLE_TIMEOUT_SECONDS
 
 
 def test_idle_timeout_from_env_reads_valid_value(monkeypatch) -> None:
-    monkeypatch.setenv("HENCHY_IDLE_TIMEOUT_SECONDS", "60")
+    monkeypatch.setenv("DAEMOND_IDLE_TIMEOUT_SECONDS", "60")
     assert idle_timeout_from_env() == 60.0
 
 
 def test_idle_timeout_from_env_zero_disables(monkeypatch) -> None:
-    monkeypatch.setenv("HENCHY_IDLE_TIMEOUT_SECONDS", "0")
+    monkeypatch.setenv("DAEMOND_IDLE_TIMEOUT_SECONDS", "0")
     assert idle_timeout_from_env() == 0.0
 
 
 def test_idle_timeout_from_env_rejects_negative(monkeypatch, capsys) -> None:
-    monkeypatch.setenv("HENCHY_IDLE_TIMEOUT_SECONDS", "-5")
+    monkeypatch.setenv("DAEMOND_IDLE_TIMEOUT_SECONDS", "-5")
     assert idle_timeout_from_env() == DEFAULT_IDLE_TIMEOUT_SECONDS
-    assert "HENCHY_IDLE_TIMEOUT_SECONDS" in capsys.readouterr().err
+    assert "DAEMOND_IDLE_TIMEOUT_SECONDS" in capsys.readouterr().err
 
 
 def test_idle_timeout_from_env_rejects_nonfinite_and_garbage(monkeypatch, capsys) -> None:
     for raw in ("nan", "inf", "not-a-number"):
-        monkeypatch.setenv("HENCHY_IDLE_TIMEOUT_SECONDS", raw)
+        monkeypatch.setenv("DAEMOND_IDLE_TIMEOUT_SECONDS", raw)
         assert idle_timeout_from_env() == DEFAULT_IDLE_TIMEOUT_SECONDS
-        assert "HENCHY_IDLE_TIMEOUT_SECONDS" in capsys.readouterr().err
+        assert "DAEMOND_IDLE_TIMEOUT_SECONDS" in capsys.readouterr().err
 
 
 async def test_dispatch_exposes_history_of_a_tagged_worker(tmp_path) -> None:
-    from henchy.daemon import Daemon
-    from henchy.models import Provider
-    from henchy.store import Store
-    from henchy.supervisor import Supervisor
+    from daemond.daemon import Daemon
+    from daemond.models import Provider
+    from daemond.store import Store
+    from daemond.supervisor import Supervisor
 
     store = Store(tmp_path / "state.sqlite3")
     store.create_worker(
@@ -55,10 +55,10 @@ async def test_dispatch_exposes_history_of_a_tagged_worker(tmp_path) -> None:
 async def test_dispatch_exposes_arms(tmp_path) -> None:
     import sys
 
-    from henchy.daemon import Daemon
-    from henchy.models import Provider
-    from henchy.store import Store
-    from henchy.supervisor import Supervisor
+    from daemond.daemon import Daemon
+    from daemond.models import Provider
+    from daemond.store import Store
+    from daemond.supervisor import Supervisor
 
     store = Store(tmp_path / "state.sqlite3")
     store.create_worker(name="worker", provider=Provider.CODEX, workspace=str(tmp_path))

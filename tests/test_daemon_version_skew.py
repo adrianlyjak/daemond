@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from henchy import __version__
-from henchy.client import Client, DaemonBusy
-from henchy.daemon import Daemon, daemon_info_path
-from henchy.models import Provider, WorkerState
-from henchy.store import Store
+from daemond import __version__
+from daemond.client import Client, DaemonBusy
+from daemond.daemon import Daemon, daemon_info_path
+from daemond.models import Provider, WorkerState
+from daemond.store import Store
 
 
 async def _serve(state_dir: Path) -> tuple[Daemon, asyncio.Task[None]]:
@@ -93,7 +93,7 @@ async def test_a_current_daemon_is_left_alone(tmp_path: Path) -> None:
 def test_any_running_worker_blocks_a_restart(tmp_path: Path) -> None:
     """Every provider runs as a daemon-owned stdio ACP subprocess."""
 
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     codex = store.create_worker(name="codex-busy", provider=Provider.CODEX, workspace=str(tmp_path))
     claude = store.create_worker(
         name="claude-busy", provider=Provider.CLAUDE, workspace=str(tmp_path)
@@ -118,7 +118,7 @@ def test_any_running_worker_blocks_a_restart(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_a_busy_daemon_is_not_restarted_out_from_under_a_turn(tmp_path: Path) -> None:
     _daemon, task = await _serve(tmp_path)
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     worker = store.create_worker(name="mid-turn", provider=Provider.CODEX, workspace=str(tmp_path))
     store.update_worker(worker.id, state=WorkerState.RUNNING)
     daemon_info_path(tmp_path).write_text(
@@ -156,10 +156,10 @@ async def test_a_parameter_the_daemon_is_too_old_for_says_so(tmp_path: Path) -> 
 
 @pytest.mark.asyncio
 async def test_spawn_with_system_prompt_refuses_busy_stale_daemon(tmp_path: Path) -> None:
-    from henchy.client import ClientError
+    from daemond.client import ClientError
 
     _daemon, task = await _serve(tmp_path)
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     busy = store.create_worker(name="mid-turn", provider=Provider.CODEX, workspace=str(tmp_path))
     store.update_worker(busy.id, state=WorkerState.RUNNING)
     daemon_info_path(tmp_path).write_text(
@@ -197,7 +197,7 @@ async def test_spawn_with_system_prompt_refuses_busy_stale_daemon(tmp_path: Path
 async def test_capable_older_busy_daemon_allows_supported_features(tmp_path: Path) -> None:
     """A 0.10.0 daemon already supports system_prompt, bare, fork, and set_model."""
     _daemon, task = await _serve(tmp_path)
-    store = Store(tmp_path / "henchy.sqlite3")
+    store = Store(tmp_path / "daemond.sqlite3")
     busy = store.create_worker(name="mid-turn", provider=Provider.CODEX, workspace=str(tmp_path))
     store.update_worker(busy.id, state=WorkerState.RUNNING)
     daemon_info_path(tmp_path).write_text(
