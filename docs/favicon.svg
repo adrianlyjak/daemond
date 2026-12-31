@@ -1,14 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- Warm charcoal tile so it reads on both light and dark browser tabs -->
-  <rect width="32" height="32" rx="6" fill="#1a1917"/>
-  <!-- Little rounded daemon horns -->
-  <path d="M9.5 11.5 C7.5 8.5 7.8 5.2 10.6 4.8 C12.4 4.6 13.4 7.5 13.6 10.5 Z" fill="#df6d4c"/>
-  <path d="M22.5 11.5 C24.5 8.5 24.2 5.2 21.4 4.8 C19.6 4.6 18.6 7.5 18.4 10.5 Z" fill="#df6d4c"/>
-  <!-- Friendly head -->
-  <rect x="7" y="9.5" width="18" height="17.5" rx="6" fill="#f7f6f2"/>
-  <!-- Warm eyes -->
-  <circle cx="12.8" cy="16.8" r="1.6" fill="#1a1917"/>
-  <circle cx="19.2" cy="16.8" r="1.6" fill="#1a1917"/>
-  <!-- Friendly smile -->
-  <path d="M12.2 21.4 Q16 24.4 19.8 21.4" fill="none" stroke="#1a1917" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Warm charcoal tile with quiet hairline so it holds its edge on both light and dark tabs -->
+  <rect x="0.5" y="0.5" width="31" height="31" rx="6" fill="#1a1917" stroke="#2c2a25"/>
+  <!-- Blunt, outward-curving cream horns tucked behind the crown -->
+  <path d="M10.2 12.2 C6.2 11.2 5.2 7.2 7.9 4.8 C8.0 7.4 10.2 8.4 13.0 9.6 Z" fill="#f7f6f2"/>
+  <path d="M21.8 12.2 C25.8 11.2 26.8 7.2 24.1 4.8 C24.0 7.4 21.8 8.4 19.0 9.6 Z" fill="#f7f6f2"/>
+  <!-- Friendly terracotta Unix daemon head -->
+  <rect x="7" y="9.2" width="18" height="17.8" rx="6.5" fill="#df6d4c"/>
+  <!-- Expressive eyes glancing slightly right toward the wordmark -->
+  <circle cx="12.5" cy="16.4" r="2.35" fill="#f7f6f2"/>
+  <circle cx="19.5" cy="16.4" r="2.35" fill="#f7f6f2"/>
+  <circle cx="13.4" cy="16.4" r="1.2" fill="#1a1917"/>
+  <circle cx="20.4" cy="16.4" r="1.2" fill="#1a1917"/>
+  <!-- Easygoing friendly smile -->
+  <path d="M12.3 21.6 Q16.1 24.2 19.9 21.3" fill="none" stroke="#1a1917" stroke-width="1.65" stroke-linecap="round"/>
 </svg>
