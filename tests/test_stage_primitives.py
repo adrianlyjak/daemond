@@ -283,9 +283,9 @@ async def test_cli_exit_code_4_status_filters_and_version_skew(
         assert [row["name"] for row in status_res["result"]["workers"]] == ["p-1"]
 
         daemon_info_path(tmp_path).write_text(
-            json.dumps({"version": "0.12.0", "pid": os.getpid()}), encoding="utf-8"
+            json.dumps({"version": "0.0.9", "pid": os.getpid()}), encoding="utf-8"
         )
-        monkeypatch.setattr(client_module, "__version__", "0.13.0")
+        monkeypatch.setattr(client_module, "__version__", "0.1.0")
         client = Client(tmp_path)
         for op, params in (
             ("status", {"reference": None, "state": None, "tag": "t1"}),

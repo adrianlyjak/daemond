@@ -422,9 +422,9 @@ async def test_cli_budget_exit_code_and_version_skew(
 
         store.update_worker(store.get_worker("c1").id, state=WorkerState.RUNNING)
         daemon_info_path(tmp_path).write_text(
-            json.dumps({"version": "0.12.0", "pid": os.getpid()}), encoding="utf-8"
+            json.dumps({"version": "0.0.9", "pid": os.getpid()}), encoding="utf-8"
         )
-        monkeypatch.setattr(client_module, "__version__", "0.13.0")
+        monkeypatch.setattr(client_module, "__version__", "0.1.0")
         with pytest.raises(ClientError) as skew:
             await Client(tmp_path).request(
                 "budget_set", {"selector_kind": "tag", "selector_value": "t", "max_usd": 5.0}

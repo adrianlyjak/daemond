@@ -21,10 +21,10 @@ from .store import Store
 
 _VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 # Minimum daemon release that implements each backwards-incompatible operation/config key.
-_MIN_VERSION_SYSTEM_PROMPT = (0, 8, 0)
-_MIN_VERSION_FORK_SET_MODEL = (0, 9, 0)
-_MIN_VERSION_BARE = (0, 10, 0)
-_MIN_VERSION_BUDGET = (0, 13, 0)
+_MIN_VERSION_SYSTEM_PROMPT = (0, 1, 0)
+_MIN_VERSION_FORK_SET_MODEL = (0, 1, 0)
+_MIN_VERSION_BARE = (0, 1, 0)
+_MIN_VERSION_BUDGET = (0, 1, 0)
 
 
 def _parse_release_tuple(version: str | None) -> tuple[int, int, int] | None:

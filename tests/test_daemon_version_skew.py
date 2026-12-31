@@ -194,15 +194,20 @@ async def test_spawn_with_system_prompt_refuses_busy_stale_daemon(tmp_path: Path
 
 
 @pytest.mark.asyncio
-async def test_capable_older_busy_daemon_allows_supported_features(tmp_path: Path) -> None:
-    """A 0.10.0 daemon already supports system_prompt, bare, fork, and set_model."""
+async def test_capable_older_busy_daemon_allows_supported_features(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 0.1.0 daemon already supports system_prompt, bare, fork, and set_model."""
+    from daemond import client as client_module
+
     _daemon, task = await _serve(tmp_path)
     store = Store(tmp_path / "daemond.sqlite3")
     busy = store.create_worker(name="mid-turn", provider=Provider.CODEX, workspace=str(tmp_path))
     store.update_worker(busy.id, state=WorkerState.RUNNING)
     daemon_info_path(tmp_path).write_text(
-        json.dumps({"version": "0.10.0", "pid": 2}), encoding="utf-8"
+        json.dumps({"version": "0.1.0", "pid": 2}), encoding="utf-8"
     )
+    monkeypatch.setattr(client_module, "__version__", "0.1.1")
     client = Client(tmp_path)
     try:
         spawned = await client.request(
@@ -211,7 +216,7 @@ async def test_capable_older_busy_daemon_allows_supported_features(tmp_path: Pat
                 "name": "new-worker",
                 "provider": "codex",
                 "workspace": str(tmp_path),
-                "config": {"system_prompt": "Supported since 0.8.0", "bare": True},
+                "config": {"system_prompt": "Supported since 0.1.0", "bare": True},
             },
         )
         assert spawned["worker"]["name"] == "new-worker"
